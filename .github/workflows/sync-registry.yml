@@ -1,0 +1,39 @@
+name: Sync Official Moryjin Releases
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync OFFICIAL_MORYJIN apps with Cert Pinning
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 registry/scripts/sync_official_releases.py registry/mori-repo.json
+          python3 registry/scripts/validate_registry.py registry/mori-repo.json
+
+      - name: Commit updated registry if changed
+        run: |
+          if git diff --quiet registry/mori-repo.json; then
+            echo "No release changes detected."
+            exit 0
+          fi
+          cp registry/mori-repo.json android/app/src/main/assets/mori_repo_fallback.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add registry/mori-repo.json android/app/src/main/assets/mori_repo_fallback.json
+          git commit -m "chore(registry): auto-sync official Moryjin releases"
+          git push

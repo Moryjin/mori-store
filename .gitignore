@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+.kotlin/
+/android/local.properties
+/.idea/
+.DS_Store
+/android/build/
+/android/*/build/
+/android/*/*/build/
+/android/captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+*.p12
+__pycache__/
+*.pyc

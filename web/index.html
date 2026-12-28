@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>موري ستور | متجر تطبيقات أندرويد مفتوح وموثّق</title>
+  <meta name="description" content="موري ستور (Mori Store): متجر تطبيقات أندرويد مفتوح المصدر، يبدأ بتطبيقات موري الموقّعة ويدعم إضافة مصادر Mori Repo JSON وروابط GitHub المباشرة مع تحقق SHA-256 وبلا إعلانات أو ذكاء اصطناعي." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <div>
+          <strong>موري ستور</strong>
+          <small>Mori Store · مفتوح المصدر · 0% AI</small>
+        </div>
+      </a>
+      <nav class="nav">
+        <a href="#catalog">التطبيقات</a>
+        <a href="#sources">المصادر المفتوحة</a>
+        <a href="https://github.com/Moryjin/mori-store" target="_blank" rel="noopener">GitHub</a>
+        <button id="theme-toggle" class="btn-ghost" type="button" aria-label="تبديل المظهر">مظهر نهاري</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="pill-row">
+        <span class="pill official">تحقق SHA-256 تلقائي</span>
+        <span class="pill">دعم مصادر Mori Repo + GitHub</span>
+        <span class="pill">بلا إعلانات · 0% AI</span>
+      </div>
+      <h1>متجر تطبيقات مفتوح يبدأ بتطبيقات موري ويتّسع لمصادرك</h1>
+      <p class="lead">
+        ثبّت وحدّث <strong>سَكينة</strong> و<strong>فاليث</strong> و<strong>ظل</strong> مباشرة على أندرويد مع فحص بصمة <code>SHA-256</code> وتطابق شهادة التوقيع، وأضف أي مصدر <code>mori-repo.json</code> أو رابط مستودع <code>GitHub</code> لمتابعة تحديثاته بسهولة.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/Moryjin/mori-store/releases/latest">تحميل تطبيق موري ستور (APK)</a>
+        <a class="btn btn-secondary" href="registry/mori-repo.json" target="_blank" rel="noopener">عرض ملف الفهرس (JSON)</a>
+      </div>
+      <div class="stats" id="store-stats"></div>
+    </section>
+
+    <section class="section" id="catalog">
+      <div class="section-head">
+        <div>
+          <h2>التطبيقات في الفهرس الرسمي</h2>
+          <p id="catalog-meta">جارٍ تحميل الفهرس من <code>registry/mori-repo.json</code>...</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <input id="search-input" class="search-input" type="search" placeholder="ابحث عن تطبيق أو مطور أو معرّف حزمة..." />
+        <div class="filter-chips" id="category-chips">
+          <button class="chip active" data-cat="ALL" type="button">الكل</button>
+          <button class="chip" data-cat="knowledge" type="button">المعرفة</button>
+          <button class="chip" data-cat="productivity" type="button">الإنتاجية</button>
+          <button class="chip" data-cat="messaging" type="button">المراسلة</button>
+          <button class="chip" data-cat="tools" type="button">الأدوات</button>
+        </div>
+      </div>
+
+      <div class="apps-grid" id="apps-grid"></div>
+    </section>
+
+    <section class="section" id="sources">
+      <div class="info-card">
+        <h2>إضافة مصادرك الخاصة إلى موري ستور</h2>
+        <p>
+          داخل تطبيق الأندرويد يمكنك إضافة أي مصدر خارجي من تبويب <strong>المصادر</strong> بصيغتين:
+        </p>
+        <ul>
+          <li><strong>فهرس Mori Repo JSON</strong>: الصق رابط ملف <code>https://.../mori-repo.json</code> يلتزم بمخطط <code>schemaVersion: 1</code>.</li>
+          <li><strong>مستودع GitHub مباشر</strong>: الصق <code>https://github.com/owner/repo</code> لمتابعة أحدث <code>APK</code> في <code>GitHub Releases</code> تلقائياً مع قراءة <code>SHA256SUMS.txt</code> إن وُجد.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <strong>موري ستور (Mori Store)</strong> · مفتوح المصدر برخصة MIT · بلا سيرفرات وسيطة ولا تتبع ولا ذكاء اصطناعي.
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "repoId": "moryjin-official",
+  "nameAr": "مصدر موري الرسمي",
+  "nameEn": "Moryjin Official",
+  "descriptionAr": "التطبيقات الرسمية الموقّعة ومفتوحة المصدر من منظومة موري (بلا إعلانات ولا تتبع ولا ذكاء اصطناعي).",
+  "descriptionEn": "Signed open-source Android apps from Moryjin with zero ads, zero tracking, and zero AI.",
+  "maintainer": "Moryjin",
+  "website": "https://moryjin.github.io/mori-store/",
+  "updatedAt": "2026-12-28T20:30:00Z",
+  "apps": [
+    {
+      "id": "sakinah",
+      "packageName": "com.app.sakinah",
+      "developer": "Moryjin",
+      "trustTier": "OFFICIAL_MORYJIN",
+      "nameAr": "سَكينة",
+      "nameEn": "Sakinah",
+      "taglineAr": "مكتبة إسلامية عربية بقاعدة «لا سند، لا نص» وخطوط Amiri ومواقيت صلاة وبوصلة قبلة دون إنترنت.",
+      "taglineEn": "Arabic Islamic library built around source attribution, Amiri fonts, and offline prayer times.",
+      "category": "knowledge",
+      "accentHex": "#174E4F",
+      "iconUrl": "https://moryjin.github.io/sakinah-islamic-library/assets/icon.png",
+      "bannerUrl": "https://moryjin.github.io/sakinah-islamic-library/assets/sakinah-v4-showcase.png",
+      "screenshots": [
+        "https://moryjin.github.io/sakinah-islamic-library/assets/sakinah-v4-showcase.png",
+        "https://moryjin.github.io/sakinah-islamic-library/assets/sakinah-v22-screens-showcase.png",
+        "https://moryjin.github.io/sakinah-islamic-library/assets/sakinah-v22-madhabs-showcase.png"
+      ],
+      "repoUrl": "https://github.com/Moryjin/sakinah-islamic-library",
+      "websiteUrl": "https://moryjin.github.io/sakinah-islamic-library/",
+      "license": "MIT",
+      "minSdk": 24,
+      "antiFeatures": [],
+      "highlightsAr": [
+        "القرآن الكريم (114 سورة) بخط Amiri Quran و4 أسطح قراءة مخصصة (ورق، سيبيا، ليل، أسود)",
+        "قارئ داخلي لـ 48 كتاباً من الشاملة + الصحيحان وحصن المسلم مع حفظ تلقائي أوفلاين",
+        "مواقيت الصلاة بالقبة الفلكية وبوصلة قبلة 60fps تعملان دون إنترنت + ويدجت الشاشة الرئيسية",
+        "تلاوات بالخلفية عبر Media3 ومخطط الختمة ووضع الحفظ ونسخ احتياطي موثّق"
+      ],
+      "highlightsEn": [
+        "114-Surah Quran in bundled Amiri Quran with 4 dedicated reading surfaces",
+        "In-app reader for 48 Shamela classics plus Bukhari, Muslim, and Hisn al-Muslim with offline caching",
+        "Offline astronomical prayer dome, 60fps Qibla compass, and home-screen widget",
+        "Background Media3 recitations, Khatmah planner, Hifz mode, and verified JSON backup"
+      ],
+      "latestRelease": {
+        "versionName": "4.1.0",
+        "versionCode": 40100,
+        "publishedAt": "2026-12-28T20:02:26Z",
+        "changelogAr": "تضمين خطوط Amiri وAmiri Quran محلياً، أسطح القراءة الأربعة، وتقوية أمان التحويلات والنسخ الاحتياطي.",
+        "changelogEn": "Bundled Amiri & Amiri Quran fonts, four reading surfaces, hardened redirect security, and R8-safe backups.",
+        "apkUrl": "https://github.com/Moryjin/sakinah-islamic-library/releases/download/v4.1.0/sakinah-v4.1.0-kotlin.apk",
+        "apkSizeBytes": 5157628,
+        "apkSha256": "a6816d62f25f592395cbed110a8e9f94a5eb6a847318c3070b05977e3e77d7e3",
+        "signingCertSha256": "09:98:54:CA:88:D1:4E:4B:BD:14:5C:3C:C6:17:33:24:C7:CF:A4:31:CD:89:6A:DD:CA:04:18:85:08:ED:C8:2F"
+      },
+      "desktopAssets": []
+    },
+    {
+      "id": "vaelith",
+      "packageName": "com.moryjin.moriyumi",
+      "developer": "Moryjin",
+      "trustTier": "OFFICIAL_MORYJIN",
+      "nameAr": "فاليث (VÆLITH)",
+      "nameEn": "VÆLITH",
+      "taglineAr": "استوديو كتابة وملاحظات أوفلاين بـ 12 لغة، مع دفاتر حبر، و9 أصوات تركيز، وخزينة AES-256.",
+      "taglineEn": "Offline 12-language writing studio with ink notebooks, 9 focus sounds, 52 templates, and an AES-256 vault.",
+      "category": "productivity",
+      "accentHex": "#8B5CF6",
+      "iconUrl": "https://moryjin.github.io/assets/icons/vaelith.png",
+      "bannerUrl": "https://moryjin.github.io/assets/banners/vaelith.png",
+      "screenshots": [
+        "https://moryjin.github.io/assets/banners/vaelith.png"
+      ],
+      "repoUrl": "https://github.com/Moryjin/Vaelith",
+      "websiteUrl": "https://moryjin.github.io/Vaelith/",
+      "license": "MIT",
+      "minSdk": 24,
+      "antiFeatures": [],
+      "highlightsAr": [
+        "شجرة مهارات سماوية بتحريك سلس وعدّاد حروف وكلمات دقيق",
+        "9 أصوات تركيز طبيعية حقيقية تعمل دون إنترنت بالكامل",
+        "52 قالباً جاهزاً والوضع البسيط وقارئ PDF بتقليب كتابي عرضي",
+        "صفر إذن إنترنت وتشفير AES-256 وقفل حيوي قوي"
+      ],
+      "highlightsEn": [
+        "Celestial Astrolabe skill tree with smooth panning and accurate counters",
+        "9 real open-licensed offline focus sounds",
+        "52 templates, Simple Mode, Classic Document layout, and book-flip PDF reader",
+        "Zero internet permission, BIOMETRIC_STRONG lock, and AES-256 encrypted vault"
+      ],
+      "latestRelease": {
+        "versionName": "1.1.1",
+        "versionCode": 80003,
+        "publishedAt": "2026-12-21T01:11:26Z",
+        "changelogAr": "إصدار 1.1.1 «رين»: شريط تمرير سريع شفاف وتحسينات استقرار وأداء أوفلاين.",
+        "changelogEn": "v1.1.1 Ren: translucent fast scrubber and offline stability refinements.",
+        "apkUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.1.1/vaelith-v1.1.1-ren-android.apk",
+        "apkSizeBytes": 13743718,
+        "apkSha256": "cfd6313c722092c50d195296c5613360b20dbf173bc29d74929e3f8bee55b3a7",
+        "signingCertSha256": ""
+      },
+      "desktopAssets": [
+        {
+          "platform": "windows",
+          "labelAr": "مثبّت ويندوز (x64)",
+          "labelEn": "Windows Installer (x64)",
+          "fileName": "Vaelith-1.1.0-Ren-Setup.exe",
+          "downloadUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.1.0/Vaelith-1.1.0-Ren-Setup.exe",
+          "sizeBytes": 107413965,
+          "sha256": "6704f6efbab62ee6ebe7dca3b060f20e90084383212ac76e47d01a35d9698d89"
+        },
+        {
+          "platform": "windows",
+          "labelAr": "نسخة ويندوز المحمولة (ZIP)",
+          "labelEn": "Windows Portable (x64 ZIP)",
+          "fileName": "vaelith-v1.1.0-windows-x64-portable.zip",
+          "downloadUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.1.0/vaelith-v1.1.0-windows-x64-portable.zip",
+          "sizeBytes": 119566164,
+          "sha256": "162fef79cc6fd2a661616cd5919b6e8186aadea11e3b5bc5fa6f9500f1b1fec6"
+        }
+      ]
+    },
+    {
+      "id": "zill",
+      "packageName": "com.app.sirajmessenger",
+      "developer": "Moryjin",
+      "trustTier": "OFFICIAL_MORYJIN",
+      "nameAr": "ظل (Zill)",
+      "nameEn": "Zill",
+      "taglineAr": "تطبيق مراسلة عربي بخصوصية واضحة وعمل دون إنترنت عبر Wi-Fi LAN وبلوتوث وتشفير Google Tink.",
+      "taglineEn": "Private Arabic messenger with offline Wi-Fi LAN & Bluetooth rooms, Google Tink E2EE, and an isolated vault.",
+      "category": "messaging",
+      "accentHex": "#14B8A6",
+      "iconUrl": "https://moryjin.github.io/assets/icons/zill.png",
+      "bannerUrl": "https://moryjin.github.io/assets/banners/zill.svg",
+      "screenshots": [
+        "https://moryjin.github.io/assets/banners/zill.svg"
+      ],
+      "repoUrl": "https://github.com/Moryjin/Zill",
+      "websiteUrl": "https://moryjin.github.io/Zill/",
+      "license": "MIT",
+      "minSdk": 24,
+      "antiFeatures": [],
+      "highlightsAr": [
+        "واجهة Obsidian Eclipse بثلاث سمات وموجات صوتية تفاعلية",
+        "غرف Wi-Fi LAN وبلوتوث مشفّرة دون إنترنت مع اكتشاف قريب",
+        "تشفير Google Tink وخزينة Night Amethyst وحماية شاشة FLAG_SECURE",
+        "بلا ذكاء اصطناعي ولا إعلانات ومتوافق مع صفحات 16 KB على Android 15+"
+      ],
+      "highlightsEn": [
+        "Obsidian Eclipse UI across 3 themes with interactive voice waveforms",
+        "Offline encrypted Wi-Fi LAN and Bluetooth rooms with nearby discovery",
+        "Google Tink E2EE, Night Amethyst vault, and OS-level FLAG_SECURE",
+        "Zero AI, zero ads, and Android 15+ 16 KB page alignment"
+      ],
+      "latestRelease": {
+        "versionName": "9.0.0",
+        "versionCode": 90000,
+        "publishedAt": "2026-12-13T03:04:00Z",
+        "changelogAr": "إصدار Obsidian Eclipse v9.0.0: واجهة جديدة بالكامل، خزينة خاصة، ودعم غرف LAN وبلوتوث.",
+        "changelogEn": "Obsidian Eclipse v9.0.0: refreshed UI, isolated vault, and offline LAN/Bluetooth rooms.",
+        "apkUrl": "https://github.com/Moryjin/Zill/releases/download/v9.0.0/zill-v9.0.0-obsidian-eclipse.apk",
+        "apkSizeBytes": 34051029,
+        "apkSha256": "15e501cbe52f894f855d719b976b93f3068cd16aff8af8f747056576511ef644",
+        "signingCertSha256": ""
+      },
+      "desktopAssets": []
+    }
+  ]
+}

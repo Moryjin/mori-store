@@ -1,0 +1,91 @@
+name: Mori Store CI & Release APK Build
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-and-build:
+    name: Registry Validation, 6-Module Tests & Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Open Registry Schema & Supply-Chain Tests
+        run: |
+          python3 registry/scripts/validate_registry.py registry/mori-repo.json
+          python3 -m unittest discover -s registry/scripts -p "test_*.py" -v
+
+      - name: Verify Zero-Ads, Zero-AI & Zero-RECORD_AUDIO Privacy Policy
+        run: |
+          if grep -E "RECORD_AUDIO|AD_ID|com\.google\.android\.gms\.ads" android/app/src/main/AndroidManifest.xml; then
+            echo "ERROR: Prohibited permission or ad SDK found in AndroidManifest.xml!"
+            exit 1
+          fi
+          if grep -rnEi "generativelanguage\.googleapis|api\.openai\.com|api\.anthropic\.com|api\.deepseek\.com" android/ web/ 2>/dev/null; then
+            echo "ERROR: Prohibited AI/LLM endpoint detected!"
+            exit 1
+          fi
+          echo "Privacy & 0% AI policy verified."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Run 6-Module Android Unit Tests
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :core:model:test :core:security:test :core:database:testDebugUnitTest :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest --stacktrace
+
+      - name: Decode Permanent Release Signing Keystore
+        env:
+          MORISTORE_KEYSTORE_BASE64: ${{ secrets.MORISTORE_KEYSTORE_BASE64 }}
+          MORISTORE_KEYSTORE_PASSWORD: ${{ secrets.MORISTORE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$MORISTORE_KEYSTORE_BASE64" ]; then
+            printf '%s' "$MORISTORE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > "$RUNNER_TEMP/moristore-release.p12"
+            echo "MORISTORE_KEYSTORE_PATH=$RUNNER_TEMP/moristore-release.p12" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Direct Release APK
+        working-directory: android
+        env:
+          MORISTORE_KEYSTORE_PASSWORD: ${{ secrets.MORISTORE_KEYSTORE_PASSWORD }}
+          MORISTORE_KEY_ALIAS: ${{ secrets.MORISTORE_KEY_ALIAS }}
+          MORISTORE_KEY_PASSWORD: ${{ secrets.MORISTORE_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Clean Up Temporary Signing Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/moristore-release.p12"
+
+      - name: Upload Mori Store Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mori-store-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
