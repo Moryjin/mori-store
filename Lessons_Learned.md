@@ -11,4 +11,11 @@
   3. فصل `trustTier` (`OFFICIAL_MORYJIN` مقابل `COMMUNITY_VERIFIED`) داخل الفهرس الرسمي منذ `v1` حتى لا تختلط تطبيقات المجتمع بتطبيقات موري الرسمية.
   4. استخدام `MoriTrustedHttp` بـ `NetworkInterceptor` و`followSslRedirects(false)` في كل عميل `OkHttp` منذ اليوم الأول، وإدراج `:core:ui:testDebugUnitTest` في `ci.yml`.
 
+---
+
+## ٢. تمرير أسرار `GitHub Secrets` من `Windows PowerShell 5.1` (`2026-12-28`)
+- **الخطأ / التصحيح (`Mistake`)**: فشلت خطوة فك تشفير مفتاح التوقيع (`Decode Permanent Release Signing Keystore`) في أول تشغيل `CI` برسالة `base64: error: invalid input`.
+- **السبب الجذري (`Root Cause — لماذا حدث؟`)**: عند تمرير نص عبر الأنبوب (`$val | gh secret set ...`) في `Windows PowerShell 5.1` مع `OutputEncoding = System.Text.UTF8Encoding`، يسبق النصّ تلقائيًا بعلامة `UTF-8 BOM` (`EF BB BF`)، ما يفسد نص `Base64` والأسرار الأخرى.
+- **كيف نتجنبه مستقبلاً (`Future Prevention Protocol`)**: عدم تمرير أسرار عبر أنبوب `PowerShell 5.1` أبدًا؛ بل كتابة ملف `.env` مؤقت باستخدام `[System.Text.UTF8Encoding]::new($false)` (بدون `BOM`) ورفع الأسرار عبر `gh secret set -f <tmpfile>` مع حذفه فورًا داخل كتلة `finally`، والتحقق من أول `3` بايتات قبل الرفع.
+
 </div>

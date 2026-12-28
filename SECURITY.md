@@ -21,4 +21,9 @@
 - `POST_NOTIFICATIONS` (اختياري على `Android 13+`): لإرسال إشعار محلي عند توفر تحديث جديد.
 - `FOREGROUND_SERVICE` و`FOREGROUND_SERVICE_DATA_SYNC`: لإبقاء تنزيل الـ `APK` الذي بدأه المستخدم مستمرًا دون إيقاف من نظام `Android 14/15` عند التبديل لتطبيق آخر.
 
+## ٤. بصمة شهادة التوقيع الرسمية لتطبيق موري ستور (`Signing Certificate`)
+- **اسم الجهة (`DN`)**: `CN=Mori Store, OU=Moryjin, O=Moryjin, C=SA`
+- **بصمة `SHA-256`**: `49:AB:AF:73:E4:31:4B:26:7C:36:86:48:50:0E:CF:42:97:10:1E:F3:D0:06:95:E9:FC:C6:5D:A6:80:0D:3A:A4`
+- **بصمة `SHA-1`**: `45:C4:18:E4:08:88:61:05:77:6C:8F:7F:F7:EE:B1:86:42:48:8A:DB`
+
 </div>
