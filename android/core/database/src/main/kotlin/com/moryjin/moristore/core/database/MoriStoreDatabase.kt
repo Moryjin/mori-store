@@ -73,6 +73,9 @@ interface MoriCachedAppDao {
 
     @Query("DELETE FROM cached_apps WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: String)
+
+    @Query("DELETE FROM cached_apps WHERE sourceId = :sourceId AND updatedAtMs < :minUpdatedAt")
+    suspend fun deleteStaleForSource(sourceId: String, minUpdatedAt: Long)
 }
 
 @Database(

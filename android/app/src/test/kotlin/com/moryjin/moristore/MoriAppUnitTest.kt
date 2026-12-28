@@ -54,6 +54,7 @@ class MoriAppUnitTest {
         assertEquals(2, MoriStoreDomainLogic.filterApps(listOf(official, github), "", "ALL").size)
         assertEquals(1, MoriStoreDomainLogic.filterApps(listOf(official, github), "", "EXTERNAL").size)
         assertEquals(1, MoriStoreDomainLogic.filterApps(listOf(official, github), "سَكينة", "ALL").size)
+        assertEquals(1, MoriStoreDomainLogic.filterApps(listOf(official, github), "", "ALL", sourceId = "gh1").size)
     }
 
     @Test

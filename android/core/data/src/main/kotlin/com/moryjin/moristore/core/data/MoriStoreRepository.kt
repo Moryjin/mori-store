@@ -13,18 +13,29 @@ import com.moryjin.moristore.core.model.SourceKind
 import com.moryjin.moristore.core.model.SourceRecord
 import com.moryjin.moristore.core.model.StoreAppEntry
 import com.moryjin.moristore.core.security.MoriSecurityPolicy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.Request
+import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLException
 
 class MoriStoreRepository(
@@ -32,12 +43,22 @@ class MoriStoreRepository(
     private val db: MoriStoreDatabase = MoriStoreDatabase.getInstance(context),
 ) {
     private val appContext = context.applicationContext
-    private val http = MoriTrustedHttp.newClient(connectTimeoutSec = 20L, readTimeoutSec = 60L)
+    private val http = MoriTrustedHttp.newClient(connectTimeoutSec = 15L, readTimeoutSec = 90L)
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         encodeDefaults = true
     }
+
+    // Decoded StoreAppEntry memoization cache keyed by compositeKey -> (updatedAtMs, entry)
+    // Makes Room observeAll() updates O(newRows) instead of re-parsing 4,000+ rows on every batch.
+    private val decodedEntryCache = ConcurrentHashMap<String, Pair<Long, StoreAppEntry>>()
+
+    // Active per-source HTTP calls for instant cancellation & deduplication
+    private val activeSyncCalls = ConcurrentHashMap<String, Call>()
+
+    private val _syncingSources = MutableStateFlow<Map<String, String>>(emptyMap())
+    val syncingSources: StateFlow<Map<String, String>> = _syncingSources.asStateFlow()
 
     val sources: Flow<List<SourceRecord>> = db.sourceDao().observeAll().map { rows ->
         rows.map { it.toRecord() }
@@ -51,8 +72,15 @@ class MoriStoreRepository(
         appRows.mapNotNull { row ->
             val src = sourceById[row.sourceId] ?: return@mapNotNull null
             if (!src.enabled) return@mapNotNull null
-            val entry = runCatching { json.decodeFromString<StoreAppEntry>(row.payloadJson) }.getOrNull()
-                ?: return@mapNotNull null
+            val cached = decodedEntryCache[row.compositeKey]
+            val entry = if (cached != null && cached.first == row.updatedAtMs) {
+                cached.second
+            } else {
+                val parsed = runCatching { json.decodeFromString<StoreAppEntry>(row.payloadJson) }.getOrNull()
+                    ?: return@mapNotNull null
+                decodedEntryCache[row.compositeKey] = row.updatedAtMs to parsed
+                parsed
+            }
             val kind = runCatching { SourceKind.valueOf(src.kind) }.getOrDefault(SourceKind.MORI_REPO)
             val resolvedEntry = if (entry.packageName.isBlank() && src.resolvedPackageName.isNotBlank()) {
                 entry.copy(packageName = src.resolvedPackageName)
@@ -145,12 +173,15 @@ class MoriStoreRepository(
 
     suspend fun removeSource(sourceId: String) = withContext(Dispatchers.IO) {
         if (sourceId == OFFICIAL_SOURCE_ID) return@withContext
+        cancelSync(sourceId)
         db.cachedAppDao().deleteBySource(sourceId)
         db.sourceDao().deleteNonOfficial(sourceId)
+        decodedEntryCache.keys.removeIf { it.startsWith("$sourceId::") }
     }
 
     suspend fun setSourceEnabled(sourceId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         if (sourceId == OFFICIAL_SOURCE_ID) return@withContext
+        if (!enabled) cancelSync(sourceId)
         db.sourceDao().setEnabled(sourceId, enabled)
     }
 
@@ -159,20 +190,43 @@ class MoriStoreRepository(
         db.sourceDao().setResolvedPackageName(sourceId, packageName)
     }
 
+    fun cancelSync(sourceId: String) {
+        activeSyncCalls.remove(sourceId)?.cancel()
+        _syncingSources.update { it - sourceId }
+    }
+
+    fun cancelAllSyncs() {
+        val ids = activeSyncCalls.keys.toList()
+        ids.forEach { activeSyncCalls.remove(it)?.cancel() }
+        _syncingSources.value = emptyMap()
+    }
+
+    suspend fun syncSourceById(sourceId: String, githubToken: String = ""): Result<Unit> = withContext(Dispatchers.IO) {
+        val src = db.sourceDao().getById(sourceId)
+            ?: return@withContext Result.failure(IllegalArgumentException("المصدر غير موجود."))
+        if (!src.enabled) return@withContext Result.success(Unit)
+        syncSingleSource(src, githubToken)
+    }
+
     suspend fun syncAllSources(githubToken: String = ""): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInitialized()
             val all = db.sourceDao().getAll().filter { it.enabled }
-            var syncedCount = 0
-            for (src in all) {
-                if (syncSingleSource(src, githubToken).isSuccess) syncedCount++
+            coroutineScope {
+                all.map { src ->
+                    async(Dispatchers.IO) {
+                        syncSingleSource(src, githubToken).isSuccess
+                    }
+                }.awaitAll().count { it }
             }
-            syncedCount
         }
     }
 
     suspend fun syncSingleSource(source: SourceEntity, githubToken: String = ""): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        // Avoid duplicate overlapping syncs for the exact same source
+        if (_syncingSources.value.containsKey(source.id)) return@withContext Result.success(Unit)
+        setSyncStatus(source.id, "جارٍ الاتصال بالمصدر...")
+        try {
             val kind = runCatching { SourceKind.valueOf(source.kind) }.getOrDefault(SourceKind.MORI_REPO)
             when (kind) {
                 SourceKind.OFFICIAL -> syncMoriRepoSource(source, SourceKind.OFFICIAL)
@@ -180,15 +234,25 @@ class MoriStoreRepository(
                 SourceKind.MORI_REPO -> syncExternalAutoDetectSource(source)
                 SourceKind.GITHUB_REPO -> syncGitHubRepoSource(source, githubToken)
             }
-        }.onFailure { err ->
-            db.sourceDao().upsert(source.copy(lastError = formatFriendlySyncError(err)))
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            val latest = db.sourceDao().getById(source.id) ?: source
+            if (latest.enabled) {
+                db.sourceDao().upsert(latest.copy(lastError = formatFriendlySyncError(t)))
+            }
+            Result.failure(if (t is Exception) t else RuntimeException(t))
+        } finally {
+            activeSyncCalls.remove(source.id)
+            _syncingSources.update { it - source.id }
         }
     }
 
-    /**
-     * Auto-detects whether an external HTTPS source is a Mori Repo JSON or an F-Droid v2 repository.
-     * Existing broken F-Droid sources added in v1.0.0 automatically upgrade to `FDROID_REPO` on next sync!
-     */
+    private fun setSyncStatus(sourceId: String, status: String) {
+        _syncingSources.update { it + (sourceId to status) }
+    }
+
     private suspend fun syncExternalAutoDetectSource(source: SourceEntity) {
         if (FDroidRepoParser.looksLikeFDroidUrl(source.url)) {
             syncFDroidRepoSource(source.copy(kind = SourceKind.FDROID_REPO.name))
@@ -197,7 +261,6 @@ class MoriStoreRepository(
         try {
             syncMoriRepoSource(source, SourceKind.MORI_REPO)
         } catch (moriErr: Exception) {
-            // If root returned HTML or wasn't Mori Repo JSON, probe `<url>/index-v2.json` (F-Droid v2)!
             val fdroidCandidate = source.copy(kind = SourceKind.FDROID_REPO.name, etag = "")
             val fdroidRes = runCatching { syncFDroidRepoSource(fdroidCandidate) }
             if (fdroidRes.isFailure) {
@@ -212,19 +275,27 @@ class MoriStoreRepository(
         val reqBuilder = Request.Builder()
             .url(indexUrl)
             .header("Accept", "application/json")
-            .header("User-Agent", "MoriStore/1.1 (Android)")
+            .header("User-Agent", "MoriStore/1.2 (Android)")
         if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
 
-        http.newCall(reqBuilder.build()).execute().use { resp ->
+        val call = http.newCall(reqBuilder.build())
+        activeSyncCalls[source.id] = call
+
+        val syncStartedAt = System.currentTimeMillis()
+        var currentSource = source.copy(kind = SourceKind.FDROID_REPO.name)
+
+        call.execute().use { resp ->
             if (resp.code == 304) {
-                db.sourceDao().upsert(
-                    source.copy(
-                        kind = SourceKind.FDROID_REPO.name,
-                        lastSyncedAtMs = System.currentTimeMillis(),
-                        lastError = "",
-                    ),
-                )
-                return
+                val existingCount = db.cachedAppDao().getBySource(source.id).size
+                if (existingCount > 0) {
+                    db.sourceDao().upsert(
+                        currentSource.copy(
+                            lastSyncedAtMs = System.currentTimeMillis(),
+                            lastError = "",
+                        ),
+                    )
+                    return
+                }
             }
             if (!resp.isSuccessful) error("فشل جلب فهرس F-Droid (HTTP ${resp.code})")
             val contentType = resp.header("Content-Type").orEmpty()
@@ -233,18 +304,46 @@ class MoriStoreRepository(
             }
             val bodyStream = resp.body?.byteStream() ?: error("الاستجابة فارغة من الخادم.")
             val abis = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(listOf("arm64-v8a", "armeabi-v7a"))
-            val parsed = FDroidRepoParser.parseIndexV2Stream(
+
+            setSyncStatus(source.id, "جارٍ قراءة الفهرس بشكل متدفق...")
+            var seqIndex = 0L
+
+            val summary = FDroidRepoParser.streamIndexV2(
                 inputStream = bodyStream,
                 fallbackBaseUrl = source.url,
                 supportedAbis = abis,
+                onRepoHeader = { repoName, _ ->
+                    if (repoName.isNotBlank() && repoName != currentSource.displayName) {
+                        currentSource = currentSource.copy(displayName = repoName, lastError = "")
+                        db.sourceDao().upsert(currentSource)
+                    }
+                },
+                onBatch = { batch, totalParsed ->
+                    if (call.isCanceled()) throw CancellationException("Sync cancelled")
+                    val rows = batch.map { entry ->
+                        val ts = syncStartedAt + (seqIndex++)
+                        val ck = "${source.id}::${entry.id}"
+                        decodedEntryCache[ck] = ts to entry
+                        CachedAppEntity(
+                            compositeKey = ck,
+                            sourceId = source.id,
+                            appId = entry.id,
+                            packageName = entry.packageName,
+                            trustTier = entry.resolvedTrustTier(SourceKind.FDROID_REPO).name,
+                            payloadJson = json.encodeToString(entry),
+                            updatedAtMs = ts,
+                        )
+                    }
+                    db.cachedAppDao().upsertAll(rows)
+                    setSyncStatus(source.id, "جارٍ المزامنة... تم استلام $totalParsed تطبيق")
+                },
             )
-            require(parsed.apps.isNotEmpty()) { "مستودع F-Droid لا يحتوي حزم APK صالحة." }
 
-            saveRepoApps(source.id, SourceKind.FDROID_REPO, parsed.apps)
+            require(summary.totalAppsParsed > 0) { "مستودع F-Droid لا يحتوي حزم APK صالحة." }
+            db.cachedAppDao().deleteStaleForSource(source.id, syncStartedAt)
             db.sourceDao().upsert(
-                source.copy(
-                    kind = SourceKind.FDROID_REPO.name,
-                    displayName = parsed.name.ifBlank { source.displayName },
+                currentSource.copy(
+                    displayName = summary.name.ifBlank { currentSource.displayName },
                     etag = resp.header("ETag").orEmpty(),
                     lastSyncedAtMs = System.currentTimeMillis(),
                     lastError = "",
@@ -265,10 +364,13 @@ class MoriStoreRepository(
                 val reqBuilder = Request.Builder()
                     .url(targetUrl)
                     .header("Accept", "application/json")
-                    .header("User-Agent", "MoriStore/1.1 (Android)")
+                    .header("User-Agent", "MoriStore/1.2 (Android)")
                 if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
 
-                http.newCall(reqBuilder.build()).execute().use { resp ->
+                val call = http.newCall(reqBuilder.build())
+                activeSyncCalls[source.id] = call
+
+                call.execute().use { resp ->
                     if (resp.code == 304) {
                         db.sourceDao().upsert(source.copy(lastSyncedAtMs = System.currentTimeMillis(), lastError = ""))
                         return
@@ -294,6 +396,8 @@ class MoriStoreRepository(
                     )
                     return
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 lastErr = e
             }
@@ -309,11 +413,14 @@ class MoriStoreRepository(
         val reqBuilder = Request.Builder()
             .url(apiUrl)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "MoriStore/1.1 (Android)")
+            .header("User-Agent", "MoriStore/1.2 (Android)")
         if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
         if (githubToken.isNotBlank()) reqBuilder.header("Authorization", "Bearer ${githubToken.trim()}")
 
-        http.newCall(reqBuilder.build()).execute().use { resp ->
+        val call = http.newCall(reqBuilder.build())
+        activeSyncCalls[source.id] = call
+
+        call.execute().use { resp ->
             if (resp.code == 304) {
                 db.sourceDao().upsert(source.copy(lastSyncedAtMs = System.currentTimeMillis(), lastError = ""))
                 return
@@ -370,16 +477,19 @@ class MoriStoreRepository(
     private suspend fun saveRepoApps(sourceId: String, kind: SourceKind, entries: List<StoreAppEntry>) {
         val now = System.currentTimeMillis()
         db.cachedAppDao().deleteBySource(sourceId)
+        decodedEntryCache.keys.removeIf { it.startsWith("$sourceId::") }
         val rows = entries.mapIndexed { idx, entry ->
+            val ts = now - idx.toLong()
+            val ck = "$sourceId::${entry.id}"
+            decodedEntryCache[ck] = ts to entry
             CachedAppEntity(
-                compositeKey = "$sourceId::${entry.id}",
+                compositeKey = ck,
                 sourceId = sourceId,
                 appId = entry.id,
                 packageName = entry.packageName,
                 trustTier = entry.resolvedTrustTier(kind).name,
                 payloadJson = json.encodeToString(entry),
-                // Preserve descending recency order from parser
-                updatedAtMs = now - idx.toLong(),
+                updatedAtMs = ts,
             )
         }
         rows.chunked(400).forEach { batch ->
@@ -441,10 +551,14 @@ class MoriStoreRepository(
         fun formatFriendlySyncError(err: Throwable): String {
             val msg = err.message.orEmpty()
             return when {
+                err is OutOfMemoryError ->
+                    "حجم هذا الفهرس كبير جدًا على ذاكرة الجهاز."
                 err is UnknownHostException || msg.contains("Unable to resolve host", ignoreCase = true) ->
-                    "تعذر العثور على النطاق؛ تأكد من صحة الرابط (مثال: github.com/owner/repo أو apt.izzysoft.de/fdroid/repo)."
-                err is SocketTimeoutException ->
+                    "تعذر العثور على النطاق؛ تأكد من صحة الرابط (مثال: github.com/owner/repo أو f-droid.org/repo)."
+                err is SocketTimeoutException || msg.contains("timeout", ignoreCase = true) ->
                     "انتهت مهلة الاتصال بالخادم، أعد المحاولة لاحقًا."
+                err is IOException && (msg.contains("Failed to connect", ignoreCase = true) || msg.contains("ECONNREFUSED", ignoreCase = true)) ->
+                    "الخادم متوقف مؤقتًا أو رفض الاتصال؛ جرّب لاحقًا."
                 err is SSLException ->
                     "فشل التحقق من شهادة الأمان HTTPS لهذا الرابط."
                 msg.contains("<!DOCTYPE", ignoreCase = true) || msg.contains("<html", ignoreCase = true) || msg.contains("Unexpected JSON token", ignoreCase = true) ->

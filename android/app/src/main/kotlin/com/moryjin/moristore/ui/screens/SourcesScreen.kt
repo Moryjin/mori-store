@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
@@ -29,12 +30,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,9 +64,10 @@ private data class SuggestedRepo(
 )
 
 private val SUGGESTED_REPOS = listOf(
-    SuggestedRepo("IzzyOnDroid (F-Droid)", "https://apt.izzysoft.de/fdroid/repo"),
     SuggestedRepo("F-Droid الرسمي", "https://f-droid.org/repo"),
-    SuggestedRepo("F-Droid Archive", "https://f-droid.org/archive"),
+    SuggestedRepo("IzzyOnDroid", "https://apt.izzysoft.de/fdroid/repo"),
+    SuggestedRepo("Obtainium (GitHub)", "https://github.com/ImranR98/Obtainium"),
+    SuggestedRepo("NewPipe (GitHub)", "https://github.com/TeamNewPipe/NewPipe"),
 )
 
 @Composable
@@ -71,6 +75,7 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
     val c = MoriTheme.colors
     val sources by vm.sources.collectAsState()
     val appCounts by vm.sourceAppCounts.collectAsState()
+    val syncingSources by vm.syncingSources.collectAsState()
     val isSyncing by vm.isSyncing.collectAsState()
     var inputUrl by remember { mutableStateOf("") }
 
@@ -81,14 +86,12 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
     Column(modifier = Modifier.fillMaxSize()) {
         MoriTopBar(
             title = "المصادر والمستودعات",
-            subtitle = "يدعم F-Droid (v2) وMori Repo JSON ومستودعات GitHub",
+            subtitle = "يدعم F-Droid (متدفق) وMori Repo JSON ومستودعات GitHub",
             actions = {
                 if (isSyncing) {
-                    CircularProgressIndicator(
-                        color = c.primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.padding(10.dp).size(20.dp),
-                    )
+                    IconButton(onClick = { vm.cancelAllSyncs() }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "إيقاف المزامنة", tint = c.error)
+                    }
                 } else {
                     IconButton(onClick = { vm.syncAllSources() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "مزامنة الكل", tint = c.primary)
@@ -107,7 +110,7 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                     Text("إضافة مستودع أو مصدر جديد", style = MaterialTheme.typography.titleMedium, color = c.foreground)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "الصق رابط مستودع F-Droid، أو ملف mori-repo.json، أو مستودع GitHub (مثل owner/repo) وسيتعرف عليه المتجر تلقائيًا.",
+                        text = "الصق رابط مستودع F-Droid، أو ملف mori-repo.json، أو مستودع GitHub (مثل owner/repo). عند تفعيله يظهر تلقائيًا في تبويب التطبيقات.",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted,
                     )
@@ -117,7 +120,7 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                         onValueChange = { inputUrl = it },
                         placeholder = {
                             Text(
-                                "https://apt.izzysoft.de/fdroid/repo أو owner/repo",
+                                "https://f-droid.org/repo أو owner/repo",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.muted,
                             )
@@ -198,6 +201,8 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                     SourceKind.GITHUB_REPO -> TrustTier.GITHUB_DIRECT
                 }
                 val count = appCounts[src.id] ?: 0
+                val syncStatus = syncingSources[src.id]
+
                 MoriCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -205,8 +210,19 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TrustTierBadge(tier = tier)
-                        if (src.kind != SourceKind.OFFICIAL) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (syncStatus != null) {
+                                CircularProgressIndicator(
+                                    color = c.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.padding(horizontal = 6.dp).size(18.dp),
+                                )
+                            } else if (src.enabled) {
+                                IconButton(onClick = { vm.syncSource(src.id) }) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "مزامنة", tint = c.primary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            if (src.kind != SourceKind.OFFICIAL) {
                                 Switch(
                                     checked = src.enabled,
                                     onCheckedChange = { vm.toggleSource(src.id, it) },
@@ -234,7 +250,29 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    if (src.lastError.isNotBlank()) {
+
+                    if (syncStatus != null) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+                            color = c.primary,
+                            trackColor = c.surfaceElevated,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = c.primary, modifier = Modifier.weight(1f))
+                            TextButton(
+                                onClick = { vm.cancelSync(src.id) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(26.dp),
+                            ) {
+                                Text("إيقاف", style = MaterialTheme.typography.labelSmall, color = c.error)
+                            }
+                        }
+                    } else if (src.lastError.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = c.error.copy(alpha = 0.12f),
@@ -242,13 +280,20 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.Top,
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = c.error, modifier = Modifier.size(16.dp))
-                                Text(src.lastError, style = MaterialTheme.typography.labelSmall, color = c.error)
+                                Text(src.lastError, style = MaterialTheme.typography.labelSmall, color = c.error, modifier = Modifier.weight(1f))
+                                if (src.enabled) {
+                                    TextButton(onClick = { vm.syncSource(src.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                        Text("إعادة", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                                    }
+                                }
                             }
                         }
+                    } else if (!src.enabled) {
+                        Text("معطّل مؤقتًا — فعّله ليظهر في قائمة التطبيقات", style = MaterialTheme.typography.labelSmall, color = c.muted)
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -256,7 +301,7 @@ fun SourcesScreen(vm: MoriStoreViewModel) {
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = c.primary, modifier = Modifier.size(15.dp))
                             Text(
-                                text = if (count > 0) "متصل · $count تطبيق جاهز" else "متصل وجاهز للمزامنة",
+                                text = if (count > 0) "مفعّل · $count تطبيق جاهز في القائمة" else "مفعّل وجاهز للمزامنة",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.primary,
                             )

@@ -203,6 +203,57 @@ class MoriDataUnitTest {
     }
 
     @Test
+    fun fdroidStreamingParserHandlesNullsUnknownBlobsAndBatchesIncrementally() = kotlinx.coroutines.runBlocking {
+        val messyV2 = """
+            {
+              "repo": {
+                "name": {"en-US": "F-Droid", "ar": "إف-درويد"},
+                "address": "https://f-droid.org/repo",
+                "mirrors": [{"url": "https://mirror.example.com"}],
+                "timestamp": 1735000000000
+              },
+              "packages": {
+                "com.example.one": {
+                  "metadata": {
+                    "name": {"en-US": "Alpha \"Quoted\" App", "ar": "\u0623\u0644\u0641\u0627"},
+                    "summary": {"en-US": "First app"},
+                    "license": null,
+                    "authorName": "DevOne",
+                    "categories": ["System"],
+                    "extraNested": {"a": [1, 2, {"b": "escaped \\\"quote\\\""}]}
+                  },
+                  "versions": {
+                    "v1": {
+                      "added": 1735000000000,
+                      "file": {"name": "/alpha_10.apk", "sha256": "${"d".repeat(64)}", "size": 3145728},
+                      "manifest": {
+                        "versionName": "1.0",
+                        "versionCode": 10,
+                        "usesPermission": [{"name": "android.permission.INTERNET"}],
+                        "signer": {"sha256": ["${"e".repeat(64)}"]}
+                      },
+                      "antiFeatures": {"Tracking": {"en-US": "Tracks usage"}}
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        var seenHeader = ""
+        val batches = mutableListOf<Int>()
+        val summary = FDroidRepoParser.streamIndexV2(
+            inputStream = messyV2.byteInputStream(Charsets.UTF_8),
+            fallbackBaseUrl = "https://f-droid.org/repo",
+            onRepoHeader = { name, _ -> seenHeader = name },
+            onBatch = { batch, _ -> batches.add(batch.size) },
+        )
+        assertEquals("إف-درويد", seenHeader)
+        assertEquals(1, summary.totalAppsParsed)
+        assertEquals(listOf(1), batches)
+    }
+
+    @Test
     fun friendlySyncErrorHidesRawHtmlAndDnsExceptions() {
         val htmlErr = MoriStoreRepository.formatFriendlySyncError(IllegalStateException("Unexpected JSON token ... <!DOCTYPE HTML"))
         assertFalse(htmlErr.contains("DOCTYPE"))

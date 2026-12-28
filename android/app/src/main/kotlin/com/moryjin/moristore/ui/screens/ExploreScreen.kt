@@ -21,16 +21,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,7 +68,10 @@ import com.moryjin.moristore.core.model.formatByteSizeAr
 import com.moryjin.moristore.core.security.MoriSecurityPolicy
 import com.moryjin.moristore.core.ui.components.MoriCard
 import com.moryjin.moristore.core.ui.components.PlaySearchBar
+import com.moryjin.moristore.core.ui.components.TrustTierBadge
 import com.moryjin.moristore.core.ui.theme.MoriTheme
+
+private const val HOME_SOURCE_PREVIEW_LIMIT = 5
 
 @Composable
 fun ExploreScreen(
@@ -72,28 +81,40 @@ fun ExploreScreen(
     val c = MoriTheme.colors
     val context = LocalContext.current
     val allApps by vm.apps.collectAsState()
+    val sources by vm.sources.collectAsState()
+    val appCounts by vm.sourceAppCounts.collectAsState()
+    val syncingSources by vm.syncingSources.collectAsState()
     val installed by vm.installedApps.collectAsState()
     val downloads by vm.downloads.collectAsState()
     val isSyncing by vm.isSyncing.collectAsState()
 
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
+    var selectedSourceId by remember { mutableStateOf("ALL") }
 
+    val enabledSources = remember(sources) { sources.filter { it.enabled } }
+    // Reset selected source tab if the user disabled or deleted that source
+    val effectiveSourceId = if (selectedSourceId == "ALL" || enabledSources.any { it.id == selectedSourceId }) {
+        selectedSourceId
+    } else {
+        "ALL"
+    }
+
+    val appsBySource = remember(allApps) { allApps.groupBy { it.sourceId } }
     val prioritized = remember(allApps) { MoriStoreDomainLogic.prioritizeByPackage(allApps) }
-    val filtered = remember(prioritized, query, selectedCategory) {
-        MoriStoreDomainLogic.filterApps(prioritized, query, selectedCategory)
+    val filtered = remember(prioritized, allApps, query, selectedCategory, effectiveSourceId) {
+        val base = if (effectiveSourceId == "ALL") prioritized else appsBySource[effectiveSourceId].orEmpty()
+        MoriStoreDomainLogic.filterApps(base, query, selectedCategory, effectiveSourceId)
     }
 
     val featuredOfficial = remember(prioritized) {
         prioritized.filter { it.trustTier == TrustTier.OFFICIAL_MORYJIN }
     }
-    val showSpotlight = query.isBlank() && selectedCategory == "ALL" && featuredOfficial.isNotEmpty()
-    val officialFiltered = remember(filtered) {
-        filtered.filter { it.sourceKind == SourceKind.OFFICIAL }
+    val enabledExternalSources = remember(enabledSources) {
+        enabledSources.filter { it.kind != SourceKind.OFFICIAL }
     }
-    val externalFiltered = remember(filtered) {
-        filtered.filter { it.sourceKind != SourceKind.OFFICIAL }
-    }
+
+    val isHomeOverview = effectiveSourceId == "ALL" && query.isBlank() && selectedCategory == "ALL"
 
     val categories = listOf(
         "ALL" to "لك",
@@ -102,11 +123,23 @@ fun ExploreScreen(
         "messaging" to "المراسلة",
         "tools" to "الأدوات",
         "media" to "الوسائط",
-        "EXTERNAL" to "المصادر المضافة",
+        "privacy" to "الخصوصية",
     )
 
+    fun handleAppAction(app: ResolvedStoreApp, cmp: UpdateComparisonResult) {
+        when (cmp) {
+            UpdateComparisonResult.UP_TO_DATE -> {
+                if (!vm.installer.launchInstalledApp(context, app.entry.packageName)) {
+                    onOpenApp(app.compositeKey)
+                }
+            }
+            UpdateComparisonResult.DOWNGRADE_BLOCKED -> onOpenApp(app.compositeKey)
+            else -> vm.downloadAndInstall(context, app)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Google Play-style Floating Stadium Search Bar
+        // 1. Google Play Floating Stadium Search Bar
         Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
             PlaySearchBar(
                 value = query,
@@ -117,10 +150,38 @@ fun ExploreScreen(
             )
         }
 
-        // Google Play-style Category Tabs
+        // 2. Organized Source Tabs Strip (appears automatically whenever >= 2 sources are enabled!)
+        if (enabledSources.size > 1) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "src_all") {
+                    SourceFilterChip(
+                        label = "الكل",
+                        count = prioritized.size,
+                        selected = effectiveSourceId == "ALL",
+                        isSyncing = false,
+                        onClick = { selectedSourceId = "ALL" },
+                    )
+                }
+                items(enabledSources, key = { "src_${it.id}" }) { src ->
+                    SourceFilterChip(
+                        label = src.displayName,
+                        count = appCounts[src.id] ?: 0,
+                        selected = effectiveSourceId == src.id,
+                        isSyncing = syncingSources.containsKey(src.id),
+                        onClick = { selectedSourceId = src.id },
+                    )
+                }
+            }
+        }
+
+        // 3. Google Play Category Filter Chips
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(categories, key = { it.first }) { (key, label) ->
@@ -140,7 +201,7 @@ fun ExploreScreen(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (active) c.primary else c.muted,
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -150,74 +211,52 @@ fun ExploreScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
         ) {
-            // Editorial Featured Spotlight Carousel (Google Play "مختارات لك")
-            if (showSpotlight) {
-                item(key = "spotlight_header") {
-                    PlaySectionHeader(
-                        title = "مختارات موري الرسمية",
-                        subtitle = "تطبيقات موقّعة · بلا إعلانات · 0% AI",
-                    )
-                }
-                item(key = "spotlight_carousel") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(featuredOfficial, key = { "hero_${it.compositeKey}" }) { app ->
-                            val inst = installed[app.entry.packageName]
-                            val cmp = MoriSecurityPolicy.compareVersions(
-                                installed = inst,
-                                candidateVersionCode = app.entry.latestRelease.versionCode,
-                                candidateVersionName = app.entry.latestRelease.versionName,
-                            )
-                            FeaturedHeroAppCard(
-                                app = app,
-                                comparison = cmp,
-                                downloadState = downloads[app.compositeKey],
-                                onOpenDetail = { onOpenApp(app.compositeKey) },
-                                onActionClick = {
-                                    when (cmp) {
-                                        UpdateComparisonResult.UP_TO_DATE -> {
-                                            if (!vm.installer.launchInstalledApp(context, app.entry.packageName)) {
-                                                onOpenApp(app.compositeKey)
-                                            }
-                                        }
-                                        UpdateComparisonResult.DOWNGRADE_BLOCKED -> onOpenApp(app.compositeKey)
-                                        else -> vm.downloadAndInstall(context, app)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                item(key = "empty") {
-                    Box(modifier = Modifier.padding(16.dp)) {
-                        MoriCard {
-                            Text("لا توجد تطبيقات مطابقة", style = MaterialTheme.typography.titleMedium, color = c.foreground)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "جرّب كلمة بحث أخرى أو أضف مستودع F-Droid أو GitHub من تبويب المصادر.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted,
-                            )
-                        }
-                    }
-                }
-            } else {
-                if (officialFiltered.isNotEmpty()) {
-                    item(key = "official_section") {
+            if (isHomeOverview) {
+                // Editorial Featured Spotlight Carousel
+                if (featuredOfficial.isNotEmpty()) {
+                    item(key = "spotlight_header") {
                         PlaySectionHeader(
-                            title = if (query.isBlank()) "تطبيقات موري الموثّقة" else "نتائج من الفهرس الرسمي",
-                            subtitle = "${officialFiltered.size} تطبيقات · تحقق SHA-256",
+                            title = "مختارات موري الرسمية",
+                            subtitle = "تطبيقات موقّعة · بلا إعلانات · 0% AI",
                         )
                     }
-                    items(officialFiltered, key = { it.compositeKey }) { app ->
+                    item(key = "spotlight_carousel") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(featuredOfficial, key = { "hero_${it.compositeKey}" }) { app ->
+                                val inst = installed[app.entry.packageName]
+                                val cmp = MoriSecurityPolicy.compareVersions(
+                                    installed = inst,
+                                    candidateVersionCode = app.entry.latestRelease.versionCode,
+                                    candidateVersionName = app.entry.latestRelease.versionName,
+                                )
+                                FeaturedHeroAppCard(
+                                    app = app,
+                                    comparison = cmp,
+                                    downloadState = downloads[app.compositeKey],
+                                    onOpenDetail = { onOpenApp(app.compositeKey) },
+                                    onActionClick = { handleAppAction(app, cmp) },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                }
+
+                // Official Moryjin Apps Section
+                val officialApps = appsBySource.values.flatten().filter { it.sourceKind == SourceKind.OFFICIAL }
+                if (officialApps.isNotEmpty()) {
+                    item(key = "official_section") {
+                        PlaySectionHeader(
+                            title = "تطبيقات موري الموثّقة",
+                            subtitle = "${officialApps.size} تطبيقات · تحقق SHA-256",
+                        )
+                    }
+                    items(officialApps, key = { "home_off_${it.compositeKey}" }) { app ->
                         val inst = installed[app.entry.packageName]
                         val cmp = MoriSecurityPolicy.compareVersions(
                             installed = inst,
@@ -229,30 +268,68 @@ fun ExploreScreen(
                             comparison = cmp,
                             downloadState = downloads[app.compositeKey],
                             onOpenDetail = { onOpenApp(app.compositeKey) },
-                            onActionClick = {
-                                when (cmp) {
-                                    UpdateComparisonResult.UP_TO_DATE -> {
-                                        if (!vm.installer.launchInstalledApp(context, app.entry.packageName)) {
-                                            onOpenApp(app.compositeKey)
-                                        }
-                                    }
-                                    UpdateComparisonResult.DOWNGRADE_BLOCKED -> onOpenApp(app.compositeKey)
-                                    else -> vm.downloadAndInstall(context, app)
-                                }
-                            },
+                            onActionClick = { handleAppAction(app, cmp) },
                             onCancelDownload = { vm.cancelDownload(app.compositeKey) },
                         )
                     }
                 }
 
-                if (externalFiltered.isNotEmpty()) {
-                    item(key = "external_section") {
+                // Organized Dedicated Section For EACH Enabled External Source (F-Droid, IzzyOnDroid, GitHub, Mori Repo)
+                enabledExternalSources.forEach { src ->
+                    val srcApps = appsBySource[src.id].orEmpty()
+                    val syncStatus = syncingSources[src.id]
+                    val previewApps = srcApps.take(HOME_SOURCE_PREVIEW_LIMIT)
+
+                    item(key = "ext_hdr_${src.id}") {
+                        HorizontalDivider(
+                            thickness = 0.6.dp,
+                            color = c.border.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
                         PlaySectionHeader(
-                            title = if (query.isBlank()) "تطبيقات مصادرك المضافة" else "نتائج من المصادر المضافة",
-                            subtitle = "${externalFiltered.size} تطبيق · F-Droid وGitHub",
+                            title = src.displayName,
+                            subtitle = when {
+                                syncStatus != null -> syncStatus
+                                srcApps.isNotEmpty() -> "${src.kind.arabicLabel} · ${srcApps.size} تطبيق"
+                                src.lastError.isNotBlank() -> src.kind.arabicLabel
+                                else -> "${src.kind.arabicLabel} · جاهز للمزامنة"
+                            },
+                            actionLabel = if (srcApps.size > HOME_SOURCE_PREVIEW_LIMIT) "عرض الكل" else null,
+                            onActionClick = { selectedSourceId = src.id },
                         )
                     }
-                    items(externalFiltered, key = { it.compositeKey }) { app ->
+
+                    if (syncStatus != null) {
+                        item(key = "ext_sync_${src.id}") {
+                            SourceSyncProgressBanner(
+                                status = syncStatus,
+                                onCancel = { vm.cancelSync(src.id) },
+                            )
+                        }
+                    } else if (src.lastError.isNotBlank() && srcApps.isEmpty()) {
+                        item(key = "ext_err_${src.id}") {
+                            SourceInlineErrorBanner(
+                                error = src.lastError,
+                                onRetry = { vm.syncSource(src.id) },
+                            )
+                        }
+                    } else if (srcApps.isEmpty()) {
+                        item(key = "ext_empty_${src.id}") {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                OutlinedButton(
+                                    onClick = { vm.syncSource(src.id) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, c.primary),
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("جلب تطبيقات هذا المصدر الآن", color = c.primary)
+                                }
+                            }
+                        }
+                    }
+
+                    items(previewApps, key = { "home_ext_${it.compositeKey}" }) { app ->
                         val inst = installed[app.entry.packageName]
                         val cmp = MoriSecurityPolicy.compareVersions(
                             installed = inst,
@@ -264,17 +341,120 @@ fun ExploreScreen(
                             comparison = cmp,
                             downloadState = downloads[app.compositeKey],
                             onOpenDetail = { onOpenApp(app.compositeKey) },
-                            onActionClick = {
-                                when (cmp) {
-                                    UpdateComparisonResult.UP_TO_DATE -> {
-                                        if (!vm.installer.launchInstalledApp(context, app.entry.packageName)) {
-                                            onOpenApp(app.compositeKey)
-                                        }
-                                    }
-                                    UpdateComparisonResult.DOWNGRADE_BLOCKED -> onOpenApp(app.compositeKey)
-                                    else -> vm.downloadAndInstall(context, app)
+                            onActionClick = { handleAppAction(app, cmp) },
+                            onCancelDownload = { vm.cancelDownload(app.compositeKey) },
+                        )
+                    }
+
+                    if (srcApps.size > HOME_SOURCE_PREVIEW_LIMIT) {
+                        item(key = "ext_more_${src.id}") {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                OutlinedButton(
+                                    onClick = { selectedSourceId = src.id },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, c.border),
+                                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                                ) {
+                                    Text(
+                                        text = "عرض جميع تطبيقات ${src.displayName} (${srcApps.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = c.primary,
+                                    )
                                 }
-                            },
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Filtered / Single-Source / Search View
+                val selectedSrc = enabledSources.firstOrNull { it.id == effectiveSourceId }
+                if (selectedSrc != null) {
+                    val syncStatus = syncingSources[selectedSrc.id]
+                    item(key = "selected_src_banner") {
+                        val tier = when (selectedSrc.kind) {
+                            SourceKind.OFFICIAL -> TrustTier.OFFICIAL_MORYJIN
+                            SourceKind.FDROID_REPO -> TrustTier.FDROID_REPO
+                            SourceKind.MORI_REPO -> TrustTier.EXTERNAL_REPO
+                            SourceKind.GITHUB_REPO -> TrustTier.GITHUB_DIRECT
+                        }
+                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            MoriCard(contentPadding = PaddingValues(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TrustTierBadge(tier = tier)
+                                        Text(selectedSrc.displayName, style = MaterialTheme.typography.titleMedium, color = c.foreground)
+                                        Text(
+                                            text = "${filtered.size} تطبيق معروض",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.muted,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (syncStatus != null) vm.cancelSync(selectedSrc.id) else vm.syncSource(selectedSrc.id)
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (syncStatus != null) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                            contentDescription = if (syncStatus != null) "إيقاف" else "تحديث المصدر",
+                                            tint = if (syncStatus != null) c.error else c.primary,
+                                        )
+                                    }
+                                }
+                                if (syncStatus != null) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+                                        color = c.primary,
+                                        trackColor = c.surfaceElevated,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = c.primary)
+                                } else if (selectedSrc.lastError.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(selectedSrc.lastError, style = MaterialTheme.typography.labelSmall, color = c.error)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    item(key = "empty_filtered") {
+                        Box(modifier = Modifier.padding(16.dp)) {
+                            MoriCard {
+                                Text("لا توجد تطبيقات مطابقة حاليًا", style = MaterialTheme.typography.titleMedium, color = c.foreground)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (selectedSrc != null && syncingSources.containsKey(selectedSrc.id)) {
+                                        "المصدر قيد المزامنة الآن؛ ستظهر التطبيقات تلقائيًا خلال لحظات."
+                                    } else {
+                                        "جرّب كلمة بحث أخرى أو غيّر التصنيف أو المصدر المحدد."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.muted,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(filtered, key = { "flt_${it.compositeKey}" }) { app ->
+                        val inst = installed[app.entry.packageName]
+                        val cmp = MoriSecurityPolicy.compareVersions(
+                            installed = inst,
+                            candidateVersionCode = app.entry.latestRelease.versionCode,
+                            candidateVersionName = app.entry.latestRelease.versionName,
+                        )
+                        StoreAppRowCard(
+                            app = app,
+                            comparison = cmp,
+                            downloadState = downloads[app.compositeKey],
+                            onOpenDetail = { onOpenApp(app.compositeKey) },
+                            onActionClick = { handleAppAction(app, cmp) },
                             onCancelDownload = { vm.cancelDownload(app.compositeKey) },
                         )
                     }
@@ -285,31 +465,157 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun PlaySectionHeader(
-    title: String,
-    subtitle: String? = null,
+private fun SourceFilterChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    isSyncing: Boolean,
+    onClick: () -> Unit,
 ) {
     val c = MoriTheme.colors
-    Column(
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) c.primary else c.surface,
+        border = BorderStroke(0.8.dp, if (selected) c.primary else c.border),
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 8.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = c.foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (!subtitle.isNullOrBlank()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isSyncing) {
+                CircularProgressIndicator(
+                    color = if (selected) c.onPrimary else c.primary,
+                    strokeWidth = 1.8.dp,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.muted,
+                text = if (count > 0) "$label ($count)" else label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) c.onPrimary else c.foreground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun SourceSyncProgressBanner(
+    status: String,
+    onCancel: () -> Unit,
+) {
+    val c = MoriTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = c.officialBg,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.officialFg,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onCancel,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp),
+                ) {
+                    Text("إيقاف", style = MaterialTheme.typography.labelSmall, color = c.error)
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+                color = c.primary,
+                trackColor = c.surface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceInlineErrorBanner(
+    error: String,
+    onRetry: () -> Unit,
+) {
+    val c = MoriTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = c.error.copy(alpha = 0.12f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = c.error, modifier = Modifier.size(18.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.error,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text("إعادة", style = MaterialTheme.typography.labelMedium, color = c.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaySectionHeader(
+    title: String,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+) {
+    val c = MoriTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = c.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+            TextButton(onClick = onActionClick) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = c.primary)
+            }
         }
     }
 }
@@ -359,7 +665,6 @@ private fun FeaturedHeroAppCard(
                 )
             }
 
-            // Smooth dark editorial scrim for guaranteed high-contrast text legibility
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -374,7 +679,6 @@ private fun FeaturedHeroAppCard(
                     ),
             )
 
-            // Top badge
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0xCC0B141A),
@@ -389,14 +693,13 @@ private fun FeaturedHeroAppCard(
                 ) {
                     Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF5CE8BC), modifier = Modifier.size(13.dp))
                     Text(
-                        text = "${categoryArabicLabel(app.entry.category)} · v${app.entry.latestRelease.versionName}",
+                        text = "${categoryArabicLabel(app.entry.category)} · \u2066v${app.entry.latestRelease.versionName}\u2069",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
                 }
             }
 
-            // Bottom Google Play info bar
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -466,7 +769,7 @@ private fun FeaturedHeroAppCard(
 }
 
 /**
- * Clean, borderless Google Play Store app list row with squircle icon, concise metadata,
+ * Clean, borderless Google Play Store app list row with squircle icon, BiDi-safe metadata,
  * stadium pill action button, and inline parallel-download speed telemetry.
  */
 @Composable
@@ -494,7 +797,6 @@ fun StoreAppRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 58dp Squircle Icon (Google Play hallmark)
             Surface(
                 shape = RoundedCornerShape(15.dp),
                 color = c.surfaceElevated,
@@ -549,29 +851,25 @@ fun StoreAppRowCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = buildString {
-                            append(categoryArabicLabel(app.entry.category))
-                            if (app.entry.latestRelease.apkSizeBytes > 0L) {
-                                append(" · ")
-                                append(formatByteSizeAr(app.entry.latestRelease.apkSizeBytes))
-                            }
-                            append(" · v")
-                            append(app.entry.latestRelease.versionName)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = buildString {
+                        append(categoryArabicLabel(app.entry.category))
+                        if (app.entry.latestRelease.apkSizeBytes > 0L) {
+                            append(" · \u2066")
+                            append(formatByteSizeAr(app.entry.latestRelease.apkSizeBytes))
+                            append("\u2069")
+                        }
+                        append(" · \u2066v")
+                        append(app.entry.latestRelease.versionName)
+                        append("\u2069")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
-            // Right/End Google Play Stadium Pill CTA
             if (busy) {
                 OutlinedButton(
                     onClick = onCancelDownload,

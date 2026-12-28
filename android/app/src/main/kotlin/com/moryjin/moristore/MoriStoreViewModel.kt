@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,13 +64,16 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
         allApps.groupingBy { it.sourceId }.eachCount()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    val syncingSources: StateFlow<Map<String, String>> = repo.syncingSources
+
+    val isSyncing: StateFlow<Boolean> = repo.syncingSources
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val downloads: StateFlow<Map<String, ApkDownloadState>> = downloadManager.downloads
 
     private val _installedApps = MutableStateFlow<Map<String, InstalledAppInfo>>(emptyMap())
     val installedApps: StateFlow<Map<String, InstalledAppInfo>> = _installedApps.asStateFlow()
-
-    private val _isSyncing = MutableStateFlow(false)
-    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
@@ -111,22 +115,34 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun syncAllSources() {
-        if (_isSyncing.value) return
         viewModelScope.launch {
-            _isSyncing.value = true
             repo.syncAllSources(settings.value.githubToken)
                 .onSuccess { refreshInstalledApps() }
                 .onFailure { _bannerMessage.value = it.message ?: "تعذر تحديث المصادر" }
-            _isSyncing.value = false
         }
+    }
+
+    fun syncSource(sourceId: String) {
+        viewModelScope.launch {
+            repo.syncSourceById(sourceId, settings.value.githubToken)
+                .onSuccess { refreshInstalledApps() }
+        }
+    }
+
+    fun cancelSync(sourceId: String) {
+        repo.cancelSync(sourceId)
+    }
+
+    fun cancelAllSyncs() {
+        repo.cancelAllSyncs()
     }
 
     fun addSource(rawInput: String, onDone: (Result<SourceRecord>) -> Unit = {}) {
         viewModelScope.launch {
             val res = repo.addSource(rawInput)
-            res.onSuccess {
-                _bannerMessage.value = "تمت إضافة المصدر: ${it.displayName}"
-                syncAllSources()
+            res.onSuccess { added ->
+                _bannerMessage.value = "تمت إضافة المصدر: ${added.displayName} — جارٍ المزامنة..."
+                syncSource(added.id)
             }.onFailure {
                 _bannerMessage.value = it.message ?: "تعذر إضافة المصدر"
             }
@@ -144,6 +160,13 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleSource(sourceId: String, enabled: Boolean) {
         viewModelScope.launch {
             repo.setSourceEnabled(sourceId, enabled)
+            if (enabled) {
+                val curCount = sourceAppCounts.value[sourceId] ?: 0
+                val curErr = sources.value.firstOrNull { it.id == sourceId }?.lastError.orEmpty()
+                if (curCount == 0 || curErr.isNotBlank()) {
+                    syncSource(sourceId)
+                }
+            }
             refreshInstalledApps()
         }
     }
@@ -242,7 +265,7 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
 
 object MoriStoreDomainLogic {
     /**
-     * When multiple sources provide the same `packageName`, prioritize OFFICIAL_MORYJIN > COMMUNITY_VERIFIED > EXTERNAL_REPO > GITHUB_DIRECT.
+     * When multiple sources provide the same `packageName`, prioritize OFFICIAL_MORYJIN > COMMUNITY_VERIFIED > FDROID_REPO > EXTERNAL_REPO > GITHUB_DIRECT.
      */
     fun prioritizeByPackage(apps: List<ResolvedStoreApp>): List<ResolvedStoreApp> {
         val grouped = linkedMapOf<String, ResolvedStoreApp>()
@@ -256,9 +279,15 @@ object MoriStoreDomainLogic {
         return grouped.values.toList()
     }
 
-    fun filterApps(apps: List<ResolvedStoreApp>, query: String, category: String): List<ResolvedStoreApp> {
+    fun filterApps(
+        apps: List<ResolvedStoreApp>,
+        query: String,
+        category: String,
+        sourceId: String = "ALL",
+    ): List<ResolvedStoreApp> {
         val q = query.trim()
         return apps.filter { app ->
+            val srcOk = sourceId == "ALL" || app.sourceId == sourceId
             val catOk = when (category) {
                 "ALL" -> true
                 "EXTERNAL" -> app.sourceKind != SourceKind.OFFICIAL
@@ -270,7 +299,7 @@ object MoriStoreDomainLogic {
                 app.entry.displayTaglineAr().contains(q, ignoreCase = true) ||
                 app.entry.developer.contains(q, ignoreCase = true) ||
                 app.entry.packageName.contains(q, ignoreCase = true)
-            catOk && qOk
+            srcOk && catOk && qOk
         }
     }
 
