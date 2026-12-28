@@ -9,6 +9,7 @@ import com.moryjin.moristore.core.data.MoriStoreRepository
 import com.moryjin.moristore.core.database.MoriStorePreferences
 import com.moryjin.moristore.core.model.AlternateApkAsset
 import com.moryjin.moristore.core.model.ApkDownloadState
+import com.moryjin.moristore.core.model.DownloadPhase
 import com.moryjin.moristore.core.model.InstalledAppInfo
 import com.moryjin.moristore.core.model.MoriThemeMode
 import com.moryjin.moristore.core.model.ResolvedStoreApp
@@ -17,6 +18,8 @@ import com.moryjin.moristore.core.model.SourceRecord
 import com.moryjin.moristore.core.model.StoreSettings
 import com.moryjin.moristore.core.model.TrustTier
 import com.moryjin.moristore.core.model.UpdateComparisonResult
+import com.moryjin.moristore.core.model.formatByteSizeAr
+import com.moryjin.moristore.core.model.formatSpeedAr
 import com.moryjin.moristore.core.security.MoriSecurityPolicy
 import com.moryjin.moristore.install.ApkDownloadForegroundService
 import com.moryjin.moristore.install.MoriPackageInstaller
@@ -55,6 +58,10 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.Eagerly,
         initialValue = emptyList(),
     )
+
+    val sourceAppCounts: StateFlow<Map<String, Int>> = apps.combine(sources) { allApps, _ ->
+        allApps.groupingBy { it.sourceId }.eachCount()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val downloads: StateFlow<Map<String, ApkDownloadState>> = downloadManager.downloads
 
@@ -153,32 +160,53 @@ class MoriStoreViewModel(application: Application) : AndroidViewModel(applicatio
         }
         val apkUrl = overrideApk?.downloadUrl ?: app.entry.latestRelease.apkUrl
         val expectedSha = overrideApk?.sha256 ?: app.entry.latestRelease.apkSha256
+        val mirrors = if (overrideApk == null) app.entry.latestRelease.mirrorUrls else emptyList()
+        val appTitle = app.entry.displayNameAr()
 
         viewModelScope.launch {
-            ApkDownloadForegroundService.start(appContext, app.entry.displayNameAr())
+            ApkDownloadForegroundService.start(appContext, appTitle)
+            val progressObserver = launch {
+                var lastNotifMs = 0L
+                downloadManager.downloads.collect { map ->
+                    val st = map[app.compositeKey] ?: return@collect
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifMs >= 500L) {
+                        lastNotifMs = now
+                        val pct = (st.progress * 100).toInt()
+                        val detail = buildDownloadStatusLabel(st)
+                        ApkDownloadForegroundService.updateProgress(appContext, appTitle, pct, detail)
+                    }
+                }
+            }
             try {
                 val dlResult = downloadManager.downloadAndVerifyApk(
                     appKey = app.compositeKey,
                     apkUrl = apkUrl,
                     expectedSha256 = expectedSha,
+                    mirrorUrls = mirrors,
                 )
                 dlResult.onSuccess { file ->
                     downloadManager.markInstalling(app.compositeKey)
-                    val installResult = installer.launchVerifiedApkInstall(
-                        activityContext = activityContext,
-                        apkFile = file,
-                        expectedPackageName = app.entry.packageName,
-                    )
-                    installResult.onSuccess { inspected ->
-                        if (app.sourceKind == SourceKind.GITHUB_REPO && app.entry.packageName.isBlank()) {
-                            repo.bindResolvedPackageName(app.sourceId, inspected.packageName)
-                        }
-                        downloadManager.markIdle(app.compositeKey)
+                    val verifyResult = withContext(Dispatchers.IO) {
+                        installer.verifyApkBeforeInstall(file, app.entry.packageName)
+                    }
+                    verifyResult.onSuccess { inspected ->
+                        runCatching { installer.openSystemInstaller(activityContext, file) }
+                            .onSuccess {
+                                if (app.sourceKind == SourceKind.GITHUB_REPO && app.entry.packageName.isBlank()) {
+                                    repo.bindResolvedPackageName(app.sourceId, inspected.packageName)
+                                }
+                                downloadManager.markIdle(app.compositeKey)
+                            }
+                            .onFailure { err ->
+                                downloadManager.markError(app.compositeKey, err.message ?: "تعذر فتح مثبّت النظام")
+                            }
                     }.onFailure { err ->
                         downloadManager.markError(app.compositeKey, err.message ?: "فشل التحقق قبل التثبيت")
                     }
                 }
             } finally {
+                progressObserver.cancel()
                 ApkDownloadForegroundService.stop(appContext)
             }
         }
@@ -249,7 +277,32 @@ object MoriStoreDomainLogic {
     private fun trustPriority(tier: TrustTier): Int = when (tier) {
         TrustTier.OFFICIAL_MORYJIN -> 0
         TrustTier.COMMUNITY_VERIFIED -> 1
-        TrustTier.EXTERNAL_REPO -> 2
-        TrustTier.GITHUB_DIRECT -> 3
+        TrustTier.FDROID_REPO -> 2
+        TrustTier.EXTERNAL_REPO -> 3
+        TrustTier.GITHUB_DIRECT -> 4
     }
+}
+
+fun buildDownloadStatusLabel(state: ApkDownloadState): String = when (state.phase) {
+    DownloadPhase.VERIFYING -> "جارٍ التحقق من بصمة SHA-256..."
+    DownloadPhase.INSTALLING -> "جارٍ التحقق من التوقيع وفتح المثبّت..."
+    DownloadPhase.DOWNLOADING -> {
+        if (state.bytesDownloaded <= 0L) {
+            "جارٍ الاتصال بالخادم..."
+        } else {
+            val pct = (state.progress * 100).toInt().coerceIn(1, 99)
+            val connTag = if (state.activeConnections > 1) " (×${state.activeConnections})" else ""
+            val sizePart = if (state.totalBytes > 0L) {
+                "${formatByteSizeAr(state.bytesDownloaded)} / ${formatByteSizeAr(state.totalBytes)}"
+            } else {
+                formatByteSizeAr(state.bytesDownloaded)
+            }
+            val speedPart = formatSpeedAr(state.speedBytesPerSec)
+            buildString {
+                append("جارٍ التنزيل$connTag $pct% · $sizePart")
+                if (speedPart.isNotEmpty()) append(" · $speedPart")
+            }
+        }
+    }
+    else -> ""
 }

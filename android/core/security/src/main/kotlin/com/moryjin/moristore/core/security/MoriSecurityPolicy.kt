@@ -81,8 +81,8 @@ object MoriSecurityPolicy {
 
     fun computeFileSha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buf = ByteArray(16 * 1024)
+        file.inputStream().buffered(128 * 1024).use { input ->
+            val buf = ByteArray(128 * 1024)
             while (true) {
                 val read = input.read(buf)
                 if (read <= 0) break

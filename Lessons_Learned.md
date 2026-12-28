@@ -18,4 +18,11 @@
 - **السبب الجذري (`Root Cause — لماذا حدث؟`)**: عند تمرير نص عبر الأنبوب (`$val | gh secret set ...`) في `Windows PowerShell 5.1` مع `OutputEncoding = System.Text.UTF8Encoding`، يسبق النصّ تلقائيًا بعلامة `UTF-8 BOM` (`EF BB BF`)، ما يفسد نص `Base64` والأسرار الأخرى.
 - **كيف نتجنبه مستقبلاً (`Future Prevention Protocol`)**: عدم تمرير أسرار عبر أنبوب `PowerShell 5.1` أبدًا؛ بل كتابة ملف `.env` مؤقت باستخدام `[System.Text.UTF8Encoding]::new($false)` (بدون `BOM`) ورفع الأسرار عبر `gh secret set -f <tmpfile>` مع حذفه فورًا داخل كتلة `finally`، والتحقق من أول `3` بايتات قبل الرفع.
 
+---
+
+## ٣. قواعد `R8/ProGuard` لمحللات `kotlinx.serialization` الجديدة (`2026-12-28`)
+- **الخطأ / التصحيح (`Mistake`)**: إضافة فئات `@Serializable` خاصة (`FDroidIndexV2Dto`) داخل `:core:data` بينما كانت `proguard-rules.pro` تحفظ حزمة `:core:model` فقط (تم تداركها قبل بناء `v1.1.0`).
+- **السبب الجذري (`Root Cause — لماذا حدث؟`)**: اختبارات `Debug` لا تشغّل `R8`، فتمرّ فئات `@Serializable` خارج حزمة `core.model` دون خطأ حتى وقت تشغيل نسخة `Release` الموقّعة.
+- **كيف نتجنبه مستقبلاً (`Future Prevention Protocol`)**: عند إضافة أي `@Serializable` DTO في أي وحدة، إضافة قاعدة `-keep` الخاصة به في `android/app/proguard-rules.pro` قبل دفع التحديث للـ `CI`.
+
 </div>

@@ -24,13 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,9 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.moryjin.moristore.MoriStoreViewModel
+import com.moryjin.moristore.buildDownloadStatusLabel
 import com.moryjin.moristore.core.model.AlternateApkAsset
 import com.moryjin.moristore.core.model.AntiFeature
 import com.moryjin.moristore.core.model.DownloadPhase
@@ -85,9 +90,19 @@ fun AppDetailScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         MoriTopBar(
-            title = app?.entry?.displayNameAr() ?: "تفاصيل التطبيق",
-            subtitle = app?.sourceName,
+            title = "",
             onBack = onBack,
+            actions = {
+                if (app != null && app.entry.repoUrl.isNotBlank()) {
+                    IconButton(onClick = { openSafeHttpsUrl(context, app.entry.repoUrl) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "فتح الشيفرة المصدرية",
+                            tint = c.foreground,
+                        )
+                    }
+                }
+            },
         )
 
         if (app == null) {
@@ -108,20 +123,25 @@ fun AppDetailScreen(
             dlState?.phase == DownloadPhase.VERIFYING ||
             dlState?.phase == DownloadPhase.INSTALLING
         val effectiveSha = selectedApk?.sha256 ?: rel.apkSha256
+        val effectiveSize = selectedApk?.sizeBytes ?: rel.apkSizeBytes
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                MoriCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 1. Google Play App Header (Large Squircle Icon + Title + Emerald Developer)
+            item(key = "header") {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = c.surfaceElevated,
-                            border = BorderStroke(1.dp, c.border),
-                            modifier = Modifier.size(68.dp),
+                            border = BorderStroke(0.8.dp, c.border),
+                            modifier = Modifier.size(76.dp),
                         ) {
                             if (entry.iconUrl.isNotBlank()) {
                                 AsyncImage(
@@ -132,60 +152,127 @@ fun AppDetailScreen(
                                 )
                             } else {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(Icons.Rounded.Apps, contentDescription = null, tint = c.primary, modifier = Modifier.size(32.dp))
+                                    Icon(Icons.Rounded.Apps, contentDescription = null, tint = c.primary, modifier = Modifier.size(34.dp))
                                 }
                             }
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(entry.displayNameAr(), style = MaterialTheme.typography.headlineSmall, color = c.foreground)
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Text(
-                                text = "${entry.developer.ifBlank { app.sourceName }} · ${categoryArabicLabel(entry.category)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted,
+                                text = entry.displayNameAr(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = c.foreground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = entry.developer.ifBlank { app.sourceName },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 TrustTierBadge(tier = app.trustTier)
-                                MoriStatusPill(label = "v${rel.versionName}")
+                                MoriStatusPill(label = categoryArabicLabel(entry.category))
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(entry.displayTaglineAr(), style = MaterialTheme.typography.bodyMedium, color = c.foreground)
+                    // 2. Google Play Horizontal Metrics Strip
+                    Spacer(modifier = Modifier.height(18.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item { PlayMetricCell(value = formatByteSizeAr(effectiveSize), label = "الحجم") }
+                        item { PlayMetricDivider() }
+                        item { PlayMetricCell(value = "v${rel.versionName}", label = "الإصدار") }
+                        item { PlayMetricDivider() }
+                        item {
+                            PlayMetricCell(
+                                value = if (effectiveSha.isNotBlank()) "SHA-256 ✓" else "بلا بصمة",
+                                label = "التحقق",
+                                accent = effectiveSha.isNotBlank(),
+                            )
+                        }
+                        item { PlayMetricDivider() }
+                        item { PlayMetricCell(value = "Android ${entry.minSdk}+", label = "النظام") }
+                        if (entry.license.isNotBlank()) {
+                            item { PlayMetricDivider() }
+                            item { PlayMetricCell(value = entry.license, label = "الترخيص") }
+                        }
+                    }
 
                     if (inst != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "النسخة المثبّتة على جهازك: v${inst.versionName} (${inst.versionCode})",
+                            text = "النسخة المثبّتة حاليًا: v${inst.versionName} (${inst.versionCode})",
                             style = MaterialTheme.typography.labelMedium,
                             color = c.primary,
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    if (busy && dlState != null) {
-                        LinearProgressIndicator(
-                            progress = { dlState.progress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                            color = c.primary,
-                            trackColor = c.border,
-                        )
+                    // 3. Google Play Full-Width Pill Action Row
+                    Spacer(modifier = Modifier.height(16.dp))
+                    if (dlState != null && busy) {
+                        if (dlState.phase == DownloadPhase.DOWNLOADING && dlState.bytesDownloaded <= 0L) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                                color = c.primary,
+                                trackColor = c.surfaceElevated,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { dlState.progress },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                                color = c.primary,
+                                trackColor = c.surfaceElevated,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = buildDownloadStatusLabel(dlState),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.primary,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = { vm.cancelDownload(app.compositeKey) },
+                            shape = RoundedCornerShape(999.dp),
                             border = BorderStroke(1.dp, c.error),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
                         ) { Text("إلغاء التنزيل", color = c.error) }
                     } else {
                         if (cmp == UpdateComparisonResult.DOWNGRADE_BLOCKED) {
                             Text(
-                                text = "النسخة المثبّتة على جهازك أحدث من هذا الإصدار. لتثبيت إصدار أقدم احذف النسخة الحالية يدويًا بعد حفظ بياناتك.",
+                                text = "النسخة المثبّتة على جهازك أحدث من هذا الإصدار. لتثبيت إصدار أقدم احذف النسخة الحالية يدويًا أولاً.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.error,
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (inst != null) {
+                                OutlinedButton(
+                                    onClick = { vm.installer.requestUninstall(context, entry.packageName) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, c.borderInteractive),
+                                    modifier = Modifier.weight(1f).height(46.dp),
+                                ) {
+                                    Text("إلغاء التثبيت", color = c.primary)
+                                }
+                            }
                             if (cmp != UpdateComparisonResult.DOWNGRADE_BLOCKED) {
                                 Button(
                                     onClick = {
@@ -197,24 +284,18 @@ fun AppDetailScreen(
                                             vm.downloadAndInstall(context, app, selectedApk)
                                         }
                                     },
+                                    shape = RoundedCornerShape(999.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).height(46.dp),
                                 ) {
                                     Text(
-                                        when (cmp) {
-                                            UpdateComparisonResult.UPDATE_AVAILABLE -> "تحديث (${formatByteSizeAr(selectedApk?.sizeBytes ?: rel.apkSizeBytes)})"
-                                            UpdateComparisonResult.UP_TO_DATE -> "فتح التطبيق"
-                                            else -> "تثبيت (${formatByteSizeAr(selectedApk?.sizeBytes ?: rel.apkSizeBytes)})"
+                                        text = when (cmp) {
+                                            UpdateComparisonResult.UPDATE_AVAILABLE -> "تحديث"
+                                            UpdateComparisonResult.UP_TO_DATE -> "فتح"
+                                            else -> "تثبيت"
                                         },
+                                        style = MaterialTheme.typography.titleSmall,
                                     )
-                                }
-                            }
-                            if (inst != null) {
-                                OutlinedButton(
-                                    onClick = { vm.installer.requestUninstall(context, entry.packageName) },
-                                    border = BorderStroke(1.dp, c.error),
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "حذف", tint = c.error, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -227,14 +308,19 @@ fun AppDetailScreen(
                 }
             }
 
+            // 4. Edge-to-Edge Screenshots Gallery
             if (entry.screenshots.isNotEmpty()) {
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "screenshots") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         items(entry.screenshots) { shotUrl ->
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, c.border),
-                                modifier = Modifier.width(260.dp).height(160.dp),
+                                color = c.surfaceElevated,
+                                border = BorderStroke(0.8.dp, c.border),
+                                modifier = Modifier.width(268.dp).height(164.dp),
                             ) {
                                 AsyncImage(
                                     model = shotUrl,
@@ -248,99 +334,147 @@ fun AppDetailScreen(
                 }
             }
 
-            item {
-                MoriCard {
-                    Text("ما الجديد في الإصدار v${rel.versionName}", style = MaterialTheme.typography.titleMedium, color = c.foreground)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(rel.displayChangelogAr(), style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            // 5. About This App & What's New (Clean Play-style Flat Sections)
+            item(key = "about") {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text("لمحة عن هذا التطبيق", style = MaterialTheme.typography.titleLarge, color = c.foreground)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(entry.displayTaglineAr(), style = MaterialTheme.typography.bodyMedium, color = c.muted)
                     val highlights = entry.displayHighlightsAr()
                     if (highlights.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         highlights.forEach { h ->
-                            Text("• $h", style = MaterialTheme.typography.bodySmall, color = c.foreground, modifier = Modifier.padding(vertical = 2.dp))
-                        }
-                    }
-                }
-            }
-
-            if (rel.alternateApks.size > 1) {
-                item {
-                    MoriCard {
-                        Text("اختيار ملف APK (تعدد المعماريات)", style = MaterialTheme.typography.titleSmall, color = c.foreground)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        rel.alternateApks.forEach { asset ->
-                            val isSelected = (selectedApk?.downloadUrl ?: rel.apkUrl) == asset.downloadUrl
-                            OutlinedButton(
-                                onClick = { selectedApk = asset },
-                                border = BorderStroke(1.dp, if (isSelected) c.primary else c.borderInteractive),
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            Row(
+                                modifier = Modifier.padding(vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top,
                             ) {
-                                Text(
-                                    text = "${asset.name} (${formatByteSizeAr(asset.sizeBytes)})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSelected) c.primary else c.foreground,
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = c.primary,
+                                    modifier = Modifier.padding(top = 3.dp).size(15.dp),
                                 )
+                                Text(h, style = MaterialTheme.typography.bodySmall, color = c.foreground)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(thickness = 0.6.dp, color = c.border)
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text("ما الجديد في v${rel.versionName}", style = MaterialTheme.typography.titleLarge, color = c.foreground)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(rel.displayChangelogAr(), style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                }
+            }
+
+            // 6. Optional ABI Picker
+            if (rel.alternateApks.size > 1) {
+                item(key = "abis") {
+                    Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                        MoriCard {
+                            Text("اختيار ملف APK (تعدد المعماريات)", style = MaterialTheme.typography.titleSmall, color = c.foreground)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            rel.alternateApks.forEach { asset ->
+                                val isSelected = (selectedApk?.downloadUrl ?: rel.apkUrl) == asset.downloadUrl
+                                OutlinedButton(
+                                    onClick = { selectedApk = asset },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (isSelected) c.primary else c.border),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = "${asset.name} (${formatByteSizeAr(asset.sizeBytes)})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isSelected) c.primary else c.foreground,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            item {
-                MoriCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = c.officialFg, modifier = Modifier.size(18.dp))
-                        Text("التحقق والأمان والمصدر", style = MaterialTheme.typography.titleMedium, color = c.foreground)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("معرّف الحزمة: ${entry.packageName.ifBlank { "يُكتشف عند التحقق من APK" }}", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                    Text("الترخيص: ${entry.license.ifBlank { "مفتوح المصدر" }} · Android ${entry.minSdk}+", style = MaterialTheme.typography.bodySmall, color = c.muted)
-
-                    if (effectiveSha.isNotBlank()) {
+            // 7. Google Play-style Data Safety & Cryptographic Verification Card
+            item(key = "safety") {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    MoriCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+                            Text("أمان البيانات والتحقق التشفيري", style = MaterialTheme.typography.titleMedium, color = c.foreground)
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "SHA-256: $effectiveSha",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.officialFg,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("SHA-256", effectiveSha))
-                                    Toast.makeText(context, "تم نسخ بصمة SHA-256", Toast.LENGTH_SHORT).show()
-                                },
+                        Text(
+                            text = "معرّف الحزمة: ${entry.packageName.ifBlank { "يُكتشف تلقائيًا عند التحقق من APK" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.muted,
+                        )
+                        Text(
+                            text = "المصدر: ${app.sourceName} · تنزيل مشفّر HTTPS فقط",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.muted,
+                        )
+
+                        if (effectiveSha.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = c.surfaceElevated,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ SHA-256", tint = c.primary, modifier = Modifier.size(18.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "SHA-256: $effectiveSha",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.officialFg,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("SHA-256", effectiveSha))
+                                            Toast.makeText(context, "تم نسخ بصمة SHA-256", Toast.LENGTH_SHORT).show()
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ", tint = c.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = c.externalFg, modifier = Modifier.size(16.dp))
+                                Text("تنبيه: لم ينشر المصدر بصمة SHA-256 لهذا الإصدار.", style = MaterialTheme.typography.labelSmall, color = c.externalFg)
                             }
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = c.externalFg, modifier = Modifier.size(16.dp))
-                            Text("تحذير: لم ينشر المصدر بصمة SHA-256 لهذا الإصدار.", style = MaterialTheme.typography.labelSmall, color = c.externalFg)
-                        }
-                    }
 
-                    if (entry.antiFeatures.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        entry.antiFeatures.forEach { flag ->
-                            val label = runCatching { AntiFeature.valueOf(flag).arabicLabel }.getOrDefault(flag)
-                            MoriStatusPill(label = "تنبيه: $label", containerColor = c.externalBg, contentColor = c.externalFg)
+                        if (entry.antiFeatures.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                entry.antiFeatures.take(3).forEach { flag ->
+                                    val label = runCatching { AntiFeature.valueOf(flag).arabicLabel }.getOrDefault(flag)
+                                    MoriStatusPill(label = label, containerColor = c.externalBg, contentColor = c.externalFg)
+                                }
+                            }
                         }
-                    }
 
-                    if (entry.repoUrl.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = { openSafeHttpsUrl(context, entry.repoUrl) },
-                            border = BorderStroke(1.dp, c.primary),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("فتح الشيفرة المصدرية على المتصفح", color = c.primary)
+                        if (entry.repoUrl.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = { openSafeHttpsUrl(context, entry.repoUrl) },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, c.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("عرض الشيفرة المصدرية", color = c.primary)
+                            }
                         }
                     }
                 }
@@ -364,4 +498,36 @@ fun AppDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun PlayMetricCell(
+    value: String,
+    label: String,
+    accent: Boolean = false,
+) {
+    val c = MoriTheme.colors
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (accent) c.primary else c.foreground,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PlayMetricDivider() {
+    VerticalDivider(
+        modifier = Modifier.height(26.dp),
+        thickness = 0.8.dp,
+        color = MoriTheme.colors.border,
+    )
 }

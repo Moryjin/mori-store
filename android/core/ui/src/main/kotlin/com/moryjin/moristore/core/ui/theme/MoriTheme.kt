@@ -56,51 +56,51 @@ data class MoriColors(
 )
 
 private val DarkColors = MoriColors(
-    background = Color(0xFF0A0F14),
-    surface = Color(0xFF121A22),
-    surfaceElevated = Color(0xFF1A2530),
-    primary = Color(0xFF5EEAD4),
-    onPrimary = Color(0xFF062523),
-    officialBg = Color(0xFF102D2A),
-    officialFg = Color(0xFF6EE7B7),
-    externalBg = Color(0xFF2B2212),
-    externalFg = Color(0xFFF6C667),
-    githubBg = Color(0xFF122638),
-    githubFg = Color(0xFF7DD3FC),
-    foreground = Color(0xFFF4F6F8),
-    muted = Color(0xFFB3C0CC),
-    border = Color(0xFF243342),
-    borderInteractive = Color(0xFF58718A),
-    error = Color(0xFFFF9E9E),
+    background = Color(0xFF111318),
+    surface = Color(0xFF1A1D24),
+    surfaceElevated = Color(0xFF242934),
+    primary = Color(0xFF26D9A3),
+    onPrimary = Color(0xFF04241B),
+    officialBg = Color(0xFF0F2D24),
+    officialFg = Color(0xFF5CE8BC),
+    externalBg = Color(0xFF2D2211),
+    externalFg = Color(0xFFF8CA69),
+    githubBg = Color(0xFF13273B),
+    githubFg = Color(0xFF7FD0FF),
+    foreground = Color(0xFFF1F3F5),
+    muted = Color(0xFFA6AEBC),
+    border = Color(0xFF2A303C),
+    borderInteractive = Color(0xFF667388),
+    error = Color(0xFFFF8F8F),
     isDark = true,
 )
 
 private val LightColors = MoriColors(
-    background = Color(0xFFF6F5F0),
-    surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFECEAE2),
-    primary = Color(0xFF0F5B58),
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFF6F8FA),
+    surfaceElevated = Color(0xFFEBEEF3),
+    primary = Color(0xFF017A55),
     onPrimary = Color(0xFFFFFFFF),
-    officialBg = Color(0xFFE0F2EE),
-    officialFg = Color(0xFF0D524A),
-    externalBg = Color(0xFFF8EED8),
-    externalFg = Color(0xFF7C4F0B),
-    githubBg = Color(0xFFE0F0FA),
-    githubFg = Color(0xFF0B4F78),
-    foreground = Color(0xFF141B22),
-    muted = Color(0xFF4D5966),
-    border = Color(0xFFD6D3C8),
-    borderInteractive = Color(0xFF6E7781),
-    error = Color(0xFFB42323),
+    officialBg = Color(0xFFE0F4EC),
+    officialFg = Color(0xFF0A5941),
+    externalBg = Color(0xFFFDF1DA),
+    externalFg = Color(0xFF7A4E08),
+    githubBg = Color(0xFFE1F0FB),
+    githubFg = Color(0xFF0B4E78),
+    foreground = Color(0xFF191C20),
+    muted = Color(0xFF535B66),
+    border = Color(0xFFE1E5EB),
+    borderInteractive = Color(0xFF6F7785),
+    error = Color(0xFFC22222),
     isDark = false,
 )
 
 private val AmoledColors = DarkColors.copy(
     background = Color(0xFF000000),
-    surface = Color(0xFF0B1016),
-    surfaceElevated = Color(0xFF141C24),
-    border = Color(0xFF212F3D),
-    borderInteractive = Color(0xFF5B738B),
+    surface = Color(0xFF0E1116),
+    surfaceElevated = Color(0xFF191E28),
+    border = Color(0xFF222834),
+    borderInteractive = Color(0xFF606E84),
 )
 
 fun moriColorsFor(mode: MoriThemeMode): MoriColors = when (mode) {
@@ -117,10 +117,10 @@ object MoriTheme {
 }
 
 private val MoriTypography = Typography(
-    headlineMedium = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 31.sp),
-    headlineSmall = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 27.sp),
-    titleLarge = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 25.sp),
-    titleMedium = TextStyle(fontFamily = MoriBodyFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 23.sp),
+    headlineMedium = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 32.sp),
+    headlineSmall = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
+    titleLarge = TextStyle(fontFamily = MoriDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 25.sp),
+    titleMedium = TextStyle(fontFamily = MoriBodyFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp),
     titleSmall = TextStyle(fontFamily = MoriBodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontFamily = MoriBodyFont, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = MoriBodyFont, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp),
@@ -131,9 +131,9 @@ private val MoriTypography = Typography(
 )
 
 private val MoriShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
 )
 
 @Composable
@@ -146,6 +146,8 @@ fun MoriStoreTheme(
         darkColorScheme(
             primary = c.primary,
             onPrimary = c.onPrimary,
+            secondaryContainer = c.officialBg,
+            onSecondaryContainer = c.primary,
             background = c.background,
             onBackground = c.foreground,
             surface = c.surface,
@@ -160,6 +162,8 @@ fun MoriStoreTheme(
         lightColorScheme(
             primary = c.primary,
             onPrimary = c.onPrimary,
+            secondaryContainer = c.officialBg,
+            onSecondaryContainer = c.primary,
             background = c.background,
             onBackground = c.foreground,
             surface = c.surface,

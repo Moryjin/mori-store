@@ -1,11 +1,15 @@
 package com.moryjin.moristore
 
+import com.moryjin.moristore.core.model.ApkDownloadState
 import com.moryjin.moristore.core.model.AppReleaseInfo
+import com.moryjin.moristore.core.model.DownloadPhase
 import com.moryjin.moristore.core.model.ResolvedStoreApp
 import com.moryjin.moristore.core.model.SourceKind
 import com.moryjin.moristore.core.model.StoreAppEntry
 import com.moryjin.moristore.core.model.TrustTier
+import com.moryjin.moristore.core.model.formatSpeedAr
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoriAppUnitTest {
@@ -50,5 +54,28 @@ class MoriAppUnitTest {
         assertEquals(2, MoriStoreDomainLogic.filterApps(listOf(official, github), "", "ALL").size)
         assertEquals(1, MoriStoreDomainLogic.filterApps(listOf(official, github), "", "EXTERNAL").size)
         assertEquals(1, MoriStoreDomainLogic.filterApps(listOf(official, github), "سَكينة", "ALL").size)
+    }
+
+    @Test
+    fun downloadStatusLabelShowsSpeedAndParallelConnections() {
+        assertEquals("1.50 MB/s", formatSpeedAr(1_572_864L))
+        assertEquals("512 KB/s", formatSpeedAr(524_288L))
+
+        val connecting = ApkDownloadState("k", DownloadPhase.DOWNLOADING, progress = 0f, bytesDownloaded = 0L)
+        assertTrue(buildDownloadStatusLabel(connecting).contains("الاتصال"))
+
+        val active = ApkDownloadState(
+            appKey = "k",
+            phase = DownloadPhase.DOWNLOADING,
+            progress = 0.5f,
+            bytesDownloaded = 2_578_814L,
+            totalBytes = 5_157_628L,
+            speedBytesPerSec = 2_097_152L,
+            activeConnections = 4,
+        )
+        val label = buildDownloadStatusLabel(active)
+        assertTrue(label.contains("×4"))
+        assertTrue(label.contains("50%"))
+        assertTrue(label.contains("2.00 MB/s"))
     }
 }

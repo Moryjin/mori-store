@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -60,16 +61,21 @@ fun UpdatesScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item {
-                Text("التحديثات المتاحة (${updates.size})", style = MaterialTheme.typography.titleMedium, color = c.foreground)
+                Text(
+                    text = "التحديثات المتاحة (${updates.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.foreground,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                )
             }
             if (updates.isEmpty()) {
                 item {
-                    MoriCard {
-                        Text("جميع تطبيقاتك محدثة بالكامل", style = MaterialTheme.typography.titleSmall, color = c.officialFg)
+                    MoriCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("جميع تطبيقاتك محدثة بالكامل", style = MaterialTheme.typography.titleSmall, color = c.primary)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "اضغط زر التحديث بالأعلى لإعادة فحص الفهرس الرسمي ومصادرك المضافة عبر ETag.",
@@ -93,8 +99,13 @@ fun UpdatesScreen(
 
             if (installedManaged.isNotEmpty()) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("تطبيقاتك المثبّتة من المتجر (${installedManaged.size})", style = MaterialTheme.typography.titleMedium, color = c.foreground)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "تطبيقاتك المثبّتة من المتجر (${installedManaged.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = c.foreground,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                    )
                 }
                 items(installedManaged, key = { "inst_${it.compositeKey}" }) { app ->
                     val inst = installed[app.entry.packageName]

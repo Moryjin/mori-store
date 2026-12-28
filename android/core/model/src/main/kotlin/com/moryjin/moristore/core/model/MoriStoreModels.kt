@@ -7,6 +7,7 @@ import java.util.Locale
 enum class TrustTier(val arabicBadge: String) {
     OFFICIAL_MORYJIN("رسمي · موري"),
     COMMUNITY_VERIFIED("مجتمع موثّق"),
+    FDROID_REPO("مستودع F-Droid"),
     EXTERNAL_REPO("مصدر مضاف"),
     GITHUB_DIRECT("GitHub مباشر"),
 }
@@ -15,6 +16,7 @@ enum class TrustTier(val arabicBadge: String) {
 enum class SourceKind(val arabicLabel: String) {
     OFFICIAL("مصدر موري الرسمي"),
     MORI_REPO("مصدر Mori Repo JSON"),
+    FDROID_REPO("مستودع F-Droid"),
     GITHUB_REPO("مستودع GitHub مباشر"),
 }
 
@@ -58,6 +60,7 @@ data class AppReleaseInfo(
     val apkSha256: String = "",
     val signingCertSha256: String = "",
     val alternateApks: List<AlternateApkAsset> = emptyList(),
+    val mirrorUrls: List<String> = emptyList(),
 ) {
     fun displayChangelogAr(): String =
         changelogAr.ifBlank { changelogEn.ifBlank { "إصدار $versionName" } }
@@ -105,6 +108,7 @@ data class StoreAppEntry(
             TrustTier.OFFICIAL_MORYJIN.name -> TrustTier.OFFICIAL_MORYJIN
             else -> TrustTier.COMMUNITY_VERIFIED
         }
+        SourceKind.FDROID_REPO -> TrustTier.FDROID_REPO
         SourceKind.MORI_REPO -> TrustTier.EXTERNAL_REPO
         SourceKind.GITHUB_REPO -> TrustTier.GITHUB_DIRECT
     }
@@ -178,6 +182,8 @@ data class ApkDownloadState(
     val progress: Float = 0f,
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = 0L,
+    val speedBytesPerSec: Long = 0L,
+    val activeConnections: Int = 1,
     val localApkPath: String? = null,
     val error: String? = null,
 )
@@ -213,6 +219,17 @@ fun formatByteSizeAr(bytes: Long): String {
         mb >= 1.0 -> String.format(Locale.US, "%.2f MB", mb)
         kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
         else -> "$bytes B"
+    }
+}
+
+fun formatSpeedAr(bytesPerSec: Long): String {
+    if (bytesPerSec <= 0L) return ""
+    val kb = bytesPerSec / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1.0 -> String.format(Locale.US, "%.2f MB/s", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB/s", kb)
+        else -> "$bytesPerSec B/s"
     }
 }
 

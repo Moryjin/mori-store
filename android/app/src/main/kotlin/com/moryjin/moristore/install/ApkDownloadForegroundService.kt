@@ -70,6 +70,24 @@ class ApkDownloadForegroundService : Service() {
             }
         }
 
+        fun updateProgress(context: Context, title: String, percent: Int, detail: String) {
+            runCatching {
+                ensureChannel(context)
+                val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val clamped = percent.coerceIn(0, 100)
+                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle("موري ستور · $title")
+                    .setContentText(detail)
+                    .setProgress(100, clamped, clamped == 0)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .build()
+                mgr.notify(NOTIF_ID, notification)
+            }
+        }
+
         fun stop(context: Context) {
             runCatching {
                 val intent = Intent(context, ApkDownloadForegroundService::class.java).apply {

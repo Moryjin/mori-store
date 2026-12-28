@@ -88,10 +88,9 @@ class MoriPackageInstaller(private val context: Context) {
     }
 
     /**
-     * Verifies signing-certificate continuity and downgrade guard before launching system APK installer.
+     * Inspects APK signature continuity and downgrade guard (safe to run on Dispatchers.IO).
      */
-    fun launchVerifiedApkInstall(
-        activityContext: Context,
+    fun verifyApkBeforeInstall(
         apkFile: File,
         expectedPackageName: String,
     ): Result<InspectedApkArchive> = runCatching {
@@ -109,6 +108,16 @@ class MoriPackageInstaller(private val context: Context) {
                 error("النسخة المثبّتة (${installed.versionName}) أحدث من هذه الحزمة (${inspected.versionName}). احذف النسخة الحالية يدوياً أولاً إن أردت الرجوع.")
             }
         }
+        inspected
+    }
+
+    /**
+     * Launches Android's system package installer Intent for an already-verified APK file.
+     */
+    fun openSystemInstaller(
+        activityContext: Context,
+        apkFile: File,
+    ) {
         val uri = FileProvider.getUriForFile(activityContext, "${activityContext.packageName}.fileprovider", apkFile)
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -116,6 +125,17 @@ class MoriPackageInstaller(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         activityContext.startActivity(installIntent)
+    }
+
+    /**
+     * Verifies signing-certificate continuity and downgrade guard before launching system APK installer.
+     */
+    fun launchVerifiedApkInstall(
+        activityContext: Context,
+        apkFile: File,
+        expectedPackageName: String,
+    ): Result<InspectedApkArchive> = verifyApkBeforeInstall(apkFile, expectedPackageName).mapCatching { inspected ->
+        openSystemInstaller(activityContext, apkFile)
         inspected
     }
 

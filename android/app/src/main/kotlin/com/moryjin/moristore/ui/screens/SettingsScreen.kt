@@ -39,6 +39,7 @@ import com.moryjin.moristore.MoriStoreViewModel
 import com.moryjin.moristore.core.model.MoriThemeMode
 import com.moryjin.moristore.core.ui.components.MoriCard
 import com.moryjin.moristore.core.ui.components.MoriTopBar
+import com.moryjin.moristore.core.ui.components.moriSwitchColors
 import com.moryjin.moristore.core.ui.theme.MoriTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -158,7 +159,11 @@ fun SettingsScreen(vm: MoriStoreViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("الفحص التلقائي عبر Wi-Fi فقط", style = MaterialTheme.typography.bodyMedium, color = c.foreground)
-                        Switch(checked = settings.wifiOnlyDownloads, onCheckedChange = { vm.setWifiOnly(it) })
+                        Switch(
+                            checked = settings.wifiOnlyDownloads,
+                            onCheckedChange = { vm.setWifiOnly(it) },
+                            colors = moriSwitchColors(),
+                        )
                     }
                 }
             }

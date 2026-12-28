@@ -12,34 +12,36 @@ import com.moryjin.moristore.core.model.ResolvedStoreApp
 import com.moryjin.moristore.core.model.SourceKind
 import com.moryjin.moristore.core.model.SourceRecord
 import com.moryjin.moristore.core.model.StoreAppEntry
-import com.moryjin.moristore.core.model.TrustTier
 import com.moryjin.moristore.core.security.MoriSecurityPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Request
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import javax.net.ssl.SSLException
 
 class MoriStoreRepository(
     context: Context,
     private val db: MoriStoreDatabase = MoriStoreDatabase.getInstance(context),
 ) {
     private val appContext = context.applicationContext
-    private val http = MoriTrustedHttp.newClient(connectTimeoutSec = 20L, readTimeoutSec = 45L)
+    private val http = MoriTrustedHttp.newClient(connectTimeoutSec = 20L, readTimeoutSec = 60L)
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         encodeDefaults = true
-        prettyPrint = true
     }
 
     val sources: Flow<List<SourceRecord>> = db.sourceDao().observeAll().map { rows ->
         rows.map { it.toRecord() }
-    }
+    }.flowOn(Dispatchers.IO)
 
     val apps: Flow<List<ResolvedStoreApp>> = combine(
         db.sourceDao().observeAll(),
@@ -63,7 +65,7 @@ class MoriStoreRepository(
                 entry = resolvedEntry,
             )
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
         val existing = db.sourceDao().getById(OFFICIAL_SOURCE_ID)
@@ -98,7 +100,7 @@ class MoriStoreRepository(
 
     suspend fun addSource(rawInput: String): Result<SourceRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val trimmed = rawInput.trim()
+            val trimmed = rawInput.trim().removeSuffix("/")
             val ghSlug = MoriSecurityPolicy.parseGitHubRepoSlug(trimmed)
             val entity = if (ghSlug != null) {
                 val (owner, repo) = ghSlug
@@ -116,13 +118,19 @@ class MoriStoreRepository(
                 )
             } else {
                 require(MoriSecurityPolicy.isSafeHttpsUrl(trimmed)) {
-                    "يجب أن يكون الرابط بصيغة HTTPS صحيحة أو مستودع GitHub (owner/repo)."
+                    "أدخل رابط HTTPS صحيحًا (مستودع F-Droid، ملف mori-repo.json، أو مستودع GitHub مثل owner/repo)."
                 }
+                val detectedKind = if (FDroidRepoParser.looksLikeFDroidUrl(trimmed)) {
+                    SourceKind.FDROID_REPO
+                } else {
+                    SourceKind.MORI_REPO
+                }
+                val hostLabel = runCatching { java.net.URI(trimmed).host.orEmpty() }.getOrDefault("مصدر خارجي")
                 SourceEntity(
                     id = "repo_${stableIdHash(trimmed.lowercase())}",
-                    kind = SourceKind.MORI_REPO.name,
+                    kind = detectedKind.name,
                     url = trimmed,
-                    displayName = runCatching { java.net.URI(trimmed).host.orEmpty() }.getOrDefault("مصدر خارجي"),
+                    displayName = hostLabel,
                     enabled = true,
                     etag = "",
                     lastSyncedAtMs = 0L,
@@ -167,11 +175,81 @@ class MoriStoreRepository(
         runCatching {
             val kind = runCatching { SourceKind.valueOf(source.kind) }.getOrDefault(SourceKind.MORI_REPO)
             when (kind) {
-                SourceKind.OFFICIAL, SourceKind.MORI_REPO -> syncMoriRepoSource(source, kind)
+                SourceKind.OFFICIAL -> syncMoriRepoSource(source, SourceKind.OFFICIAL)
+                SourceKind.FDROID_REPO -> syncFDroidRepoSource(source)
+                SourceKind.MORI_REPO -> syncExternalAutoDetectSource(source)
                 SourceKind.GITHUB_REPO -> syncGitHubRepoSource(source, githubToken)
             }
         }.onFailure { err ->
-            db.sourceDao().upsert(source.copy(lastError = err.message ?: "تعذر مزامنة المصدر"))
+            db.sourceDao().upsert(source.copy(lastError = formatFriendlySyncError(err)))
+        }
+    }
+
+    /**
+     * Auto-detects whether an external HTTPS source is a Mori Repo JSON or an F-Droid v2 repository.
+     * Existing broken F-Droid sources added in v1.0.0 automatically upgrade to `FDROID_REPO` on next sync!
+     */
+    private suspend fun syncExternalAutoDetectSource(source: SourceEntity) {
+        if (FDroidRepoParser.looksLikeFDroidUrl(source.url)) {
+            syncFDroidRepoSource(source.copy(kind = SourceKind.FDROID_REPO.name))
+            return
+        }
+        try {
+            syncMoriRepoSource(source, SourceKind.MORI_REPO)
+        } catch (moriErr: Exception) {
+            // If root returned HTML or wasn't Mori Repo JSON, probe `<url>/index-v2.json` (F-Droid v2)!
+            val fdroidCandidate = source.copy(kind = SourceKind.FDROID_REPO.name, etag = "")
+            val fdroidRes = runCatching { syncFDroidRepoSource(fdroidCandidate) }
+            if (fdroidRes.isFailure) {
+                throw moriErr
+            }
+        }
+    }
+
+    private suspend fun syncFDroidRepoSource(source: SourceEntity) {
+        val indexUrl = FDroidRepoParser.resolveIndexV2Url(source.url)
+        require(MoriSecurityPolicy.isSafeHttpsUrl(indexUrl)) { "رابط مستودع F-Droid غير صالح." }
+        val reqBuilder = Request.Builder()
+            .url(indexUrl)
+            .header("Accept", "application/json")
+            .header("User-Agent", "MoriStore/1.1 (Android)")
+        if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
+
+        http.newCall(reqBuilder.build()).execute().use { resp ->
+            if (resp.code == 304) {
+                db.sourceDao().upsert(
+                    source.copy(
+                        kind = SourceKind.FDROID_REPO.name,
+                        lastSyncedAtMs = System.currentTimeMillis(),
+                        lastError = "",
+                    ),
+                )
+                return
+            }
+            if (!resp.isSuccessful) error("فشل جلب فهرس F-Droid (HTTP ${resp.code})")
+            val contentType = resp.header("Content-Type").orEmpty()
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                error("الرابط أعاد صفحة HTML وليس فهرس F-Droid index-v2.json.")
+            }
+            val bodyStream = resp.body?.byteStream() ?: error("الاستجابة فارغة من الخادم.")
+            val abis = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(listOf("arm64-v8a", "armeabi-v7a"))
+            val parsed = FDroidRepoParser.parseIndexV2Stream(
+                inputStream = bodyStream,
+                fallbackBaseUrl = source.url,
+                supportedAbis = abis,
+            )
+            require(parsed.apps.isNotEmpty()) { "مستودع F-Droid لا يحتوي حزم APK صالحة." }
+
+            saveRepoApps(source.id, SourceKind.FDROID_REPO, parsed.apps)
+            db.sourceDao().upsert(
+                source.copy(
+                    kind = SourceKind.FDROID_REPO.name,
+                    displayName = parsed.name.ifBlank { source.displayName },
+                    etag = resp.header("ETag").orEmpty(),
+                    lastSyncedAtMs = System.currentTimeMillis(),
+                    lastError = "",
+                ),
+            )
         }
     }
 
@@ -187,7 +265,7 @@ class MoriStoreRepository(
                 val reqBuilder = Request.Builder()
                     .url(targetUrl)
                     .header("Accept", "application/json")
-                    .header("User-Agent", "MoriStore/1.0 (Android)")
+                    .header("User-Agent", "MoriStore/1.1 (Android)")
                 if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
 
                 http.newCall(reqBuilder.build()).execute().use { resp ->
@@ -196,7 +274,10 @@ class MoriStoreRepository(
                         return
                     }
                     if (!resp.isSuccessful) error("فشل الجلب برمز HTTP ${resp.code}")
-                    val body = resp.body?.string().orEmpty().removePrefix("\uFEFF")
+                    val body = resp.body?.string().orEmpty().removePrefix("\uFEFF").trimStart()
+                    if (body.startsWith("<")) {
+                        error("هذا الرابط يفتح صفحة ويب HTML وليس ملف فهرس JSON.")
+                    }
                     val doc = parseMoriRepoDocument(body)
                     val validApps = doc.apps.filter { app ->
                         MoriSecurityPolicy.isSafeHttpsUrl(app.latestRelease.apkUrl)
@@ -228,7 +309,7 @@ class MoriStoreRepository(
         val reqBuilder = Request.Builder()
             .url(apiUrl)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "MoriStore/1.0 (Android)")
+            .header("User-Agent", "MoriStore/1.1 (Android)")
         if (source.etag.isNotBlank()) reqBuilder.header("If-None-Match", source.etag)
         if (githubToken.isNotBlank()) reqBuilder.header("Authorization", "Bearer ${githubToken.trim()}")
 
@@ -238,7 +319,7 @@ class MoriStoreRepository(
                 return
             }
             if (resp.code == 403 || resp.code == 429) {
-                error("تم الوصول لحد طلبات GitHub API المؤقت؛ يمكنك إضافة Token شخصي في الإعدادات أو المحاولة لاحقاً.")
+                error("تم الوصول لحد طلبات GitHub API المؤقت؛ أضف Token شخصيًا في الإعدادات أو حاول لاحقًا.")
             }
             if (!resp.isSuccessful) error("تعذر جلب إصدار GitHub (HTTP ${resp.code})")
             val rawJson = resp.body?.string().orEmpty()
@@ -289,7 +370,7 @@ class MoriStoreRepository(
     private suspend fun saveRepoApps(sourceId: String, kind: SourceKind, entries: List<StoreAppEntry>) {
         val now = System.currentTimeMillis()
         db.cachedAppDao().deleteBySource(sourceId)
-        val rows = entries.map { entry ->
+        val rows = entries.mapIndexed { idx, entry ->
             CachedAppEntity(
                 compositeKey = "$sourceId::${entry.id}",
                 sourceId = sourceId,
@@ -297,10 +378,13 @@ class MoriStoreRepository(
                 packageName = entry.packageName,
                 trustTier = entry.resolvedTrustTier(kind).name,
                 payloadJson = json.encodeToString(entry),
-                updatedAtMs = now,
+                // Preserve descending recency order from parser
+                updatedAtMs = now - idx.toLong(),
             )
         }
-        db.cachedAppDao().upsertAll(rows)
+        rows.chunked(400).forEach { batch ->
+            db.cachedAppDao().upsertAll(batch)
+        }
     }
 
     suspend fun exportUserSourcesJson(): String = withContext(Dispatchers.IO) {
@@ -353,5 +437,21 @@ class MoriStoreRepository(
                 .digest(input.toByteArray(Charsets.UTF_8))
                 .take(8)
                 .joinToString("") { "%02x".format(it) }
+
+        fun formatFriendlySyncError(err: Throwable): String {
+            val msg = err.message.orEmpty()
+            return when {
+                err is UnknownHostException || msg.contains("Unable to resolve host", ignoreCase = true) ->
+                    "تعذر العثور على النطاق؛ تأكد من صحة الرابط (مثال: github.com/owner/repo أو apt.izzysoft.de/fdroid/repo)."
+                err is SocketTimeoutException ->
+                    "انتهت مهلة الاتصال بالخادم، أعد المحاولة لاحقًا."
+                err is SSLException ->
+                    "فشل التحقق من شهادة الأمان HTTPS لهذا الرابط."
+                msg.contains("<!DOCTYPE", ignoreCase = true) || msg.contains("<html", ignoreCase = true) || msg.contains("Unexpected JSON token", ignoreCase = true) ->
+                    "الرابط لا يشير إلى ملف فهرس مدعوم (أضف رابط F-Droid repo أو mori-repo.json أو مستودع GitHub)."
+                msg.isNotBlank() -> msg.take(160)
+                else -> "تعذر مزامنة المصدر، تحقق من الرابط والاتصال."
+            }
+        }
     }
 }
