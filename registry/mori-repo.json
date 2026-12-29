@@ -7,7 +7,7 @@
   "descriptionEn": "Signed open-source Android apps from Moryjin with zero ads, zero tracking, and zero AI.",
   "maintainer": "Moryjin",
   "website": "https://moryjin.github.io/mori-store/",
-  "updatedAt": "2026-12-28T20:30:00Z",
+  "updatedAt": "2026-12-29T12:06:31Z",
   "apps": [
     {
       "id": "sakinah",
@@ -94,7 +94,7 @@
         "versionName": "1.1.1",
         "versionCode": 80003,
         "publishedAt": "2026-12-21T01:11:26Z",
-        "changelogAr": "إصدار 1.1.1 «رين»: شريط تمرير سريع شفاف وتحسينات استقرار وأداء أوفلاين.",
+        "changelogAr": "فاليث `1.1.1` «رين» (`Build 80003`)",
         "changelogEn": "v1.1.1 Ren: translucent fast scrubber and offline stability refinements.",
         "apkUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.1.1/vaelith-v1.1.1-ren-android.apk",
         "apkSizeBytes": 13743718,
@@ -158,8 +158,8 @@
       "latestRelease": {
         "versionName": "9.0.0",
         "versionCode": 90000,
-        "publishedAt": "2026-12-13T03:04:00Z",
-        "changelogAr": "إصدار Obsidian Eclipse v9.0.0: واجهة جديدة بالكامل، خزينة خاصة، ودعم غرف LAN وبلوتوث.",
+        "publishedAt": "2026-12-13T03:05:29Z",
+        "changelogAr": "ظل · Zill `v9.0.0` (`Obsidian Eclipse`)",
         "changelogEn": "Obsidian Eclipse v9.0.0: refreshed UI, isolated vault, and offline LAN/Bluetooth rooms.",
         "apkUrl": "https://github.com/Moryjin/Zill/releases/download/v9.0.0/zill-v9.0.0-obsidian-eclipse.apk",
         "apkSizeBytes": 34051029,
