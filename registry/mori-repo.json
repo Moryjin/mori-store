@@ -7,7 +7,7 @@
   "descriptionEn": "Signed open-source Android apps from Moryjin with zero ads, zero tracking, and zero AI.",
   "maintainer": "Moryjin",
   "website": "https://moryjin.github.io/mori-store/",
-  "updatedAt": "2026-12-31T11:59:31Z",
+  "updatedAt": "2027-01-01T12:18:31Z",
   "apps": [
     {
       "id": "sakinah",
@@ -91,14 +91,14 @@
         "Zero internet permission, BIOMETRIC_STRONG lock, and AES-256 encrypted vault"
       ],
       "latestRelease": {
-        "versionName": "1.1.1",
-        "versionCode": 80003,
-        "publishedAt": "2026-12-21T01:11:26Z",
-        "changelogAr": "فاليث `1.1.1` «رين» (`Build 80003`)",
+        "versionName": "1.2.0",
+        "versionCode": 80006,
+        "publishedAt": "2026-12-31T16:21:34Z",
+        "changelogAr": "VÆLITH 1.2.0",
         "changelogEn": "v1.1.1 Ren: translucent fast scrubber and offline stability refinements.",
-        "apkUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.1.1/vaelith-v1.1.1-ren-android.apk",
-        "apkSizeBytes": 13743718,
-        "apkSha256": "cfd6313c722092c50d195296c5613360b20dbf173bc29d74929e3f8bee55b3a7",
+        "apkUrl": "https://github.com/Moryjin/Vaelith/releases/download/v1.2.0/vaelith-v1.2.0-neon-android.apk",
+        "apkSizeBytes": 15700873,
+        "apkSha256": "26b5e89e57fcf53a1f4b59d7e68555d2ee844fe32312587e5c8f63f5ff4781f1",
         "signingCertSha256": ""
       },
       "desktopAssets": [
